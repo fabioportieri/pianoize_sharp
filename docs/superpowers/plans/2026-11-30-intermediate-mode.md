@@ -41,39 +41,59 @@
 - [ ] **Step 1: Write the failing tests** in `tests/test_playability.py`. Add `intermediate=False` to the `checked` fixture's `run` and pass it to `check`. All at the fixture's default 120 bpm (a sixteenth 125 ms) unless noted:
 
 ```python
-@pytest.mark.parametrize(("right", "found"), [
-    ("0:C4+D4+E4+F4+G4:4", [("notes", 0, "RH", True)]),  # 5 keys
-    ("0:C4+D4+E4+F4:4", []),                              # 4
-])
+@pytest.mark.parametrize(
+    ("right", "found"),
+    [
+        ("0:C4+D4+E4+F4+G4:4", [("notes", 0, "RH", True)]),  # 5 keys
+        ("0:C4+D4+E4+F4:4", []),  # 4
+    ],
+)
 def test_intermediate_flags_more_than_four_keys_in_a_hand(checked, right, found):
     assert summary(checked("bar 1 | N.C.", f"  R {right}", intermediate=True)) == found
 
-@pytest.mark.parametrize(("left", "found"), [
-    ("0:C3+C#4:4", [("span", 0, "LH", True)]),   # 13
-    ("0:C3+C4:4", [("span", 0, "LH", False)]),   # 12: listed
-    ("0:C3+B3:4", [("span", 0, "LH", False)]),   # 11: listed
-    ("0:C3+A#3:4", []),                          # 10
-])
-def test_intermediate_flags_a_span_over_an_octave_and_lists_over_a_minor_seventh(checked, left, found):
+
+@pytest.mark.parametrize(
+    ("left", "found"),
+    [
+        ("0:C3+C#4:4", [("span", 0, "LH", True)]),  # 13
+        ("0:C3+C4:4", [("span", 0, "LH", False)]),  # 12: listed
+        ("0:C3+B3:4", [("span", 0, "LH", False)]),  # 11: listed
+        ("0:C3+A#3:4", []),  # 10
+    ],
+)
+def test_intermediate_flags_a_span_over_an_octave_and_lists_over_a_minor_seventh(
+    checked, left, found
+):
     assert summary(checked("bar 1 | N.C.", f"  L {left}", intermediate=True)) == found
 
-@pytest.mark.parametrize(("lines", "found"), [
-    (("bar 1 | N.C.", "  L 0:C3:1 1:C4:1"), [("jump", 120, "LH", True)]),   # 12 in 125 ms
-    (("bar 1 | N.C.", "  L 0:C3:1 1:B3:1"), []),                            # 11 in 125 ms
-    (("bar 1 | N.C.", "  L 0:C3:2 2:F4:2"), [("jump", 240, "LH", True)]),   # 17 in 250 ms
-    (("bar 1 | N.C.", "  L 0:C3:2 2:E4:2"), []),                            # 16 in 250 ms
-    (("bar 1 | N.C.", "  L 0:C2:4", "bar 2 | N.C.", "  L 0:C#4:4"), [("jump", 1920, "LH", True)]),  # 25 in 2 s
-    (("bar 1 | N.C.", "  L 0:C2:4", "bar 2 | N.C.", "  L 0:C4:4"), []),     # 24 in 2 s
-])
+
+@pytest.mark.parametrize(
+    ("lines", "found"),
+    [
+        (("bar 1 | N.C.", "  L 0:C3:1 1:C4:1"), [("jump", 120, "LH", True)]),  # 12 in 125 ms
+        (("bar 1 | N.C.", "  L 0:C3:1 1:B3:1"), []),  # 11 in 125 ms
+        (("bar 1 | N.C.", "  L 0:C3:2 2:F4:2"), [("jump", 240, "LH", True)]),  # 17 in 250 ms
+        (("bar 1 | N.C.", "  L 0:C3:2 2:E4:2"), []),  # 16 in 250 ms
+        (
+            ("bar 1 | N.C.", "  L 0:C2:4", "bar 2 | N.C.", "  L 0:C#4:4"),
+            [("jump", 1920, "LH", True)],
+        ),  # 25 in 2 s
+        (("bar 1 | N.C.", "  L 0:C2:4", "bar 2 | N.C.", "  L 0:C4:4"), []),  # 24 in 2 s
+    ],
+)
 def test_intermediate_jumps_are_tighter(checked, lines, found):
     assert summary(checked(*lines, intermediate=True)) == found
 
-@pytest.mark.parametrize(("lines", "found"), [
-    (("  L 0:C3:1 1:C3:1",), [("repeat", 120, "LH", True)]),     # 125 ms
-    (("  L 0:C3:1 1:C3~:1",), [("repeat", 120, "LH", True)]),    # a passing tone is still a key
-    (("  L 0:C3:2 2:C3:2",), []),                                # 250 ms
-    (("  R 0:C4:1", "  L 1:C4:1"), []),                          # two hands: no repeat
-])
+
+@pytest.mark.parametrize(
+    ("lines", "found"),
+    [
+        (("  L 0:C3:1 1:C3:1",), [("repeat", 120, "LH", True)]),  # 125 ms
+        (("  L 0:C3:1 1:C3~:1",), [("repeat", 120, "LH", True)]),  # a passing tone is still a key
+        (("  L 0:C3:2 2:C3:2",), []),  # 250 ms
+        (("  R 0:C4:1", "  L 1:C4:1"), []),  # two hands: no repeat
+    ],
+)
 def test_intermediate_flags_a_key_restruck_in_one_hand_within_150_ms(checked, lines, found):
     assert summary(checked("bar 1 | N.C.", *lines, intermediate=True)) == found
 ```
@@ -122,13 +142,16 @@ def test_cli_checks_an_intermediate_arrangement_with_intermediate(tmp_path, tick
     result = _check_cli(score, cover, "--intermediate")
     assert result.exit_code == 1
     assert result.stdout == (
-        "notes: 1 (1 flagged)\n"
-        "  bar 1 pos 0  RH  notes  5 held: C4 D4 E4 F4 G4\n"
-        "problems: 1\n"
+        "notes: 1 (1 flagged)\n  bar 1 pos 0  RH  notes  5 held: C4 D4 E4 F4 G4\nproblems: 1\n"
     )
 
+
 def test_cli_lists_an_intermediate_span_and_stays_clean(tmp_path, tick_midi, write_score):
-    result = _check_cli(write_score("bar 1 | N.C.", "  L 0:C3+C4:4"), _cover_file(tmp_path, tick_midi), "--intermediate")
+    result = _check_cli(
+        write_score("bar 1 | N.C.", "  L 0:C3+C4:4"),
+        _cover_file(tmp_path, tick_midi),
+        "--intermediate",
+    )
     assert result.exit_code == 0
     assert result.stdout == (
         "span: 1 (0 flagged)\n"
@@ -136,8 +159,14 @@ def test_cli_lists_an_intermediate_span_and_stays_clean(tmp_path, tick_midi, wri
         "clean\n"
     )
 
+
 def test_cli_refuses_full_with_intermediate(tmp_path, tick_midi, write_score):
-    result = _check_cli(write_score("bar 1 | C", "  L 0:C3:4"), _cover_file(tmp_path, tick_midi), "--full", "--intermediate")
+    result = _check_cli(
+        write_score("bar 1 | C", "  L 0:C3:4"),
+        _cover_file(tmp_path, tick_midi),
+        "--full",
+        "--intermediate",
+    )
     assert result.exit_code == 2
 ```
 
