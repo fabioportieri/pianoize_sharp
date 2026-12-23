@@ -36,17 +36,17 @@ Level = Enum("Level", {name: name for name in playability.LEVELS}, type=str)
 _RANGE = re.compile(r"(\d+)-(\d+)")
 
 
-def _parse_bars(bar_range: str | None) -> tuple[int, int] | None:
-    """The bars A to B of a `--bars A-B`, or None without it."""
+def _parse_bars(bar_range: str | None, hint: str = "--bars") -> tuple[int, int] | None:
+    """The bars A to B of a `--bars A-B`, or of the option `hint` names, or None without it."""
     if bar_range is None:
         return None
     match = _RANGE.fullmatch(bar_range)
     if not match:
-        raise typer.BadParameter(f"{bar_range!r} is not A-B", param_hint="--bars")
+        raise typer.BadParameter(f"{bar_range!r} is not A-B", param_hint=hint)
     selected = int(match[1]), int(match[2])
     if not 1 <= selected[0] <= selected[1]:
         raise typer.BadParameter(
-            f"{bar_range!r}: bars count from 1 and A is at most B", param_hint="--bars"
+            f"{bar_range!r}: bars count from 1 and A is at most B", param_hint=hint
         )
     return selected
 

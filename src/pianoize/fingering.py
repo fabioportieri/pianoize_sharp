@@ -4,9 +4,19 @@ costs of what a pianist avoids. Single-note lines only, so far.
 Every rule is written for the right hand. The keyboard's black and white keys mirror each other
 around D, so the left hand is reflected there and solved as a right hand."""
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
+
+import mido
+
+from . import notes, roll
+from .bars import Meter, where
+from .melody import pitch_name
+
+FORMAT_VERSION = 1
+LEGATO = 0.060  # seconds: a note held no longer than this into the next is not held under it
 
 FINGERS = (1, 2, 3, 4, 5)
 MIRROR = 124  # a key and its reflection around D4, 62, add up to this
@@ -56,6 +66,10 @@ WEIGHTS = {
     "home": 300,  # a run's pattern without the thumb on its home key
     "order": 60,  # a scale's pattern that takes its four fingers before its three
 }
+
+
+class FingeringError(ValueError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -262,3 +276,64 @@ def solve(pitches: Sequence[int], hand: str) -> list[Choice]:
         paid = costs(at, before or finger, finger)
         choices.append(Choice(pitch, finger, paid, other, whole[other] - total))
     return choices
+
+
+@dataclass(frozen=True)
+class Fingered:
+    hand: str  # RH | LH
+    note: notes.Note
+    choice: Choice
+
+
+def _line(played: list[notes.Note], hand: str, meter: Meter) -> list[int]:
+    """The pitches of a hand that plays one note at a time; any other is refused, at the first
+    place it plays more."""
+    for before, note in pairwise(played):
+        if before.offset - note.onset > LEGATO:
+            names = f"{pitch_name(before.pitch)} and {pitch_name(note.pitch)}"
+            raise FingeringError(
+                f"{where(meter, note.on_tick)}: the {roll.HANDS[hand]} hand holds {names} "
+                "together; only single notes can be fingered so far"
+            )
+    return [note.pitch for note in played]
+
+
+def finger(midi: mido.MidiFile, meter: Meter) -> list[Fingered]:
+    """Every note of a two-hand MIDI with its finger, in the order roll.export writes them."""
+    found = []
+    for hand, index in roll.hand_tracks(midi).items():
+        played = notes.read(midi, tracks=[index])
+        choices = solve(_line(played, hand, meter), hand)
+        found += [Fingered(hand, *pair) for pair in zip(played, choices, strict=True)]
+    # The export's own rounding, so that its ties fall the same way.
+    found.sort(key=lambda f: (round(f.note.onset, 6), f.note.pitch, roll.HANDS[f.hand]))
+    return found
+
+
+def dump(fingered: list[Fingered]) -> str:
+    """The fingers as JSON, one a line. The list isn't named `notes`, which is how the viewer's
+    picker knows an arrangement."""
+    lines = ",\n".join(
+        json.dumps(
+            {
+                "pitch": f.note.pitch,
+                "hand": roll.HANDS[f.hand],
+                "on": round(f.note.onset, 6),
+                "finger": f.choice.finger,
+            }
+        )
+        for f in fingered
+    )
+    header = f'{{"format_version": {FORMAT_VERSION}, "fingers": ['
+    return f"{header}\n{lines}\n]}}\n" if lines else f"{header}\n]}}\n"
+
+
+def explain(fingered: Fingered, meter: Meter) -> str:
+    """`bar 3 pos 4  RH  F4  1  next 4 (+35)  cross 40, stretch 3`: the finger, the next best one
+    with what the whole line would cost more by it, and what this note costs."""
+    choice = fingered.choice
+    costs = ", ".join(f"{name} {cost}" for name, cost in choice.costs.items()) or "no cost"
+    return (
+        f"{where(meter, fingered.note.on_tick)}  {fingered.hand}  {pitch_name(choice.pitch)}  "
+        f"{choice.finger}  next {choice.other} (+{choice.margin})  {costs}"
+    )
