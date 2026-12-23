@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from pianoize import fingering, roll
 from pianoize.cli import app
 from pianoize.fingering import FINGERS, MIRROR, Event
+from pianoize.notes import Note
 
 C_SCALE = [60, 62, 64, 65, 67, 69, 71, 72]
 
@@ -235,6 +236,76 @@ def test_a_tenth_is_within_a_large_hand_only():
     ninth = [Event((60, 74))]
     assert not fingering.solve(ninth, "RH", "medium").strained
     assert fingering.solve(ninth, "RH", "small").strained
+
+
+def played(events, hand="RH"):
+    """Each event's fingers, from its lowest key."""
+    solved = fingering.solve(events, hand)
+    assert not solved.strained
+    return [[c.finger for c in choices.values()] for choices in solved.choices]
+
+
+def test_a_line_runs_down_to_the_thumb_and_the_hand_jumps_to_the_next_chord():
+    line = [Event((pitch,)) for pitch in (72, 70, 68, 67)]
+    fingers = played([Event((67, 74)), *line, Event((61, 70))])
+    assert fingers == [[1, 5], [4], [3], [2], [1], [1, 5]]
+
+
+@pytest.mark.parametrize(
+    ("after", "finger"), [((83, 81, 79, 77), 5), ((86, 88, 89, 91), 1)], ids=["down", "up"]
+)
+def test_a_leap_lands_on_the_finger_the_line_goes_on_from(after, finger):
+    assert played([Event((pitch,)) for pitch in (60, 84, *after)])[1] == [finger]
+
+
+def test_the_hand_moves_in_a_rest_without_passing_the_thumb():
+    first, second = (60, 62, 64, 65, 67), (69, 71, 72, 74, 76)
+    joined = [Event((pitch,)) for pitch in first + second]
+    assert sum(played(joined), []) != [1, 2, 3, 4, 5] * 2
+    apart = joined[:5] + [Event((69,), rest=1000)] + joined[6:]
+    assert sum(played(apart), []) == [1, 2, 3, 4, 5] * 2
+
+
+def test_a_key_struck_again_fast_changes_fingers():
+    slow = sum(played([Event((67,), since=300)] * 4), [])
+    assert len(set(slow)) == 1
+    fast = sum(played([Event((67,), since=100)] * 4), [])
+    assert all(a != b for a, b in pairwise(fast))
+
+
+PHRASE = (67, 64, 65, 69, 67, 72, 71, 67, 64, 62, 65, 64)
+
+
+def test_a_repeated_passage_is_fingered_as_the_first_time():
+    # Reached from below and left upwards, then reached from above and left downwards.
+    line = (60, 62, *PHRASE, 72, 76, 79, 84, 81, *PHRASE, 59, 57, 55)
+    fingers = sum(played([Event((pitch,), step=240) for pitch in line]), [])
+    first, again = fingers[2:14], fingers[19:31]
+    assert first[2:-2] == again[2:-2]
+
+
+def test_the_same_keys_in_another_rhythm_are_no_repeat():
+    steady = [Event((pitch,), step=240) for pitch in PHRASE]
+    swung = [Event((pitch,), step=320 if at % 2 else 160) for at, pitch in enumerate(PHRASE)]
+    assert fingering.repeats(steady + steady) == {at + 12: at for at in range(12)}
+    assert fingering.repeats(steady + swung) == {}
+
+
+def test_seven_events_are_too_few_to_repeat():
+    seven = [Event((pitch,), step=240) for pitch in PHRASE[:7]]
+    between = [Event((50,), step=240)], [Event((52,), step=240)]
+    assert fingering.repeats(seven + between[0] + seven + between[1]) == {}
+
+
+def test_the_times_of_an_event_come_from_the_notes():
+    def note(on, off, pitch):
+        return Note(on, off, pitch, 80, on / 1000, off / 1000)
+
+    timed = fingering.events([note(0, 200, 60), note(0, 900, 48), note(500, 700, 62)])
+    assert timed == [
+        (0, Event((48, 60))),
+        (500, Event((62,), held=(48,), rest=300, since=500, step=500)),
+    ]
 
 
 # Parncutt's practical limits, written out again: the least in semitones, the most in average ones.

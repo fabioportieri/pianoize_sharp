@@ -70,14 +70,15 @@ Lower is better. Each has a name, for the explanation:
 | `black` | the thumb or little finger on a black key; less in a chord that needs it, or when the whole hand is on black keys |
 | `weak` | 4 and 5 in fast successions, and 3-4-5 in a row |
 | `same` | one finger on two different keys in a row, unless a rest allows it |
-| `move` | shifting the hand's position, more for longer and faster moves |
+| `leap` | taking the hand off the keys to land a fifth or more away, more the further it goes |
+| `move` | after a rest, how far the hand goes |
 | `chord` | uncommon shapes for a triad, a seventh chord or an octave |
 | `habit` | in a scale or arpeggio of a known key, a finger other than its standard one. A preference, not a rule |
 | `repeat` | a repeated passage fingered unlike its first appearance |
 
 `habit` is there because comfort alone doesn't give the textbook scales: a prototype matched the thumbs of 11 of 24 major scales, 17 after a search over 1,243 random weightings, and 23 with a mild preference. Pianists put the thumb on the same keys in every octave, which no cost between neighbouring notes can see.
 
-A break before an event makes `cross`, `same` and `move` cheaper in proportion to the time the hand has free, so moves settle into rests. A repeated single key keeps its finger by default; changing fingers costs less when the repeat is faster than about 150 ms.
+A break before an event makes what reaching it costs cheaper in proportion to the time the hand has free, so moves settle into rests; from half a second the hand is put down anew, and only `move` counts. A repeated single key keeps its finger by default; changing fingers costs less when the repeat is faster than about 150 ms.
 
 ### The search
 
