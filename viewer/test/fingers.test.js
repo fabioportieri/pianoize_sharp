@@ -88,3 +88,10 @@ test("a fingering waits for its arrangement, and one that isn't its own is dropp
   assert.equal(keptFile(ours, null, notes.slice(1), true, problems, fingered), null);
   assert.deepEqual(problems, ["fingering.json: its notes are not the arrangement's"]);
 });
+
+test("a number seen further away is smaller, and fits a note that much shorter", () => {
+  const look = { size: 20, pad: 5 };
+  const short = { x: 0, y: 0, w: 20, h: 20, full: 20 };
+  assert.equal(numberAt(short, look).inside, false);
+  assert.deepEqual(numberAt({ ...short, scale: 0.5 }, look), { x: 10, y: 12.5, inside: true });
+});

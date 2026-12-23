@@ -63,6 +63,40 @@ export const style = {
     edgeHeight: 4,
   },
 
+  // The solid view: the keys in three dimensions, seen from above the pianist's shoulders, with the
+  // notes coming along the keys' own plane. Lengths are millimetres of a real piano, times seconds.
+  solid: {
+    // The camera: its angle of view, how far down it looks, both in degrees, and how far down the
+    // frame the notes land.
+    fov: 48,
+    pitch: 62,
+    strike: 0.47,
+    // The keys shown are the song's range with this many white keys beside it, and no fewer
+    // than fewestKeys.
+    room: 2,
+    fewestKeys: 34,
+    whiteWidth: 23.5,
+    whiteLength: 150,
+    blackLength: 95,
+    blackHeight: 12,
+    blackSlope: 5,
+    depth: 22, // a white key's
+    felt: 8,
+    bevel: { white: 0.7, black: 1.6 },
+    // A key goes down `travel` at its front, turning about a point this far behind its far end.
+    travel: 10,
+    pivot: 70,
+    press: 0.05,
+    release: 0.09,
+    // Darker than the flat view's, since the light falls on it.
+    blackKey: "#08090b",
+    roughness: { white: 0.45, black: 0.25 },
+    // A lit key's own light, over what falls on it.
+    glow: 0.55,
+    sky: { above: "#ffffff", below: "#4a4e58", strength: 1.3 },
+    lamp: { colour: "#fff4e6", strength: 2.2, from: [-260, 620, 260], softness: 4 },
+  },
+
   // A key is filled with its hand's colour while pressed, and the falling notes use the same.
   // Green for the right hand and blue for the left, as Synthesia does.
   hands: {

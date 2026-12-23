@@ -51,6 +51,7 @@ async function start() {
     ? fingered(await (await get(`run/${manifest.fingering}`)).json(), notes)
     : notes;
   show(shown, manifest, background, sheet);
+  if (manifest.view === "3d") data.solid = await solid(shown, data.layout);
   await document.fonts.ready;
 
   const query = new URLSearchParams(location.search);
@@ -95,6 +96,20 @@ function show(notes, { cards, timeline, thumbnail: moment }, background = null, 
     background,
     sheet,
   };
+}
+
+// The solid view of the keys, for drawFrame. three.js is loaded only here, for a run that asks.
+async function solid(notes, layout) {
+  const [{ space }, { solidKeyboard }] = await Promise.all([
+    import("./space.js"),
+    import("./scene.js"),
+  ]);
+  const view = space(notes, layout, style);
+  const keys = layout.map((k) => {
+    const [left, right] = [view.flat(k.x, k.y), view.flat(k.x + k.w, k.y)];
+    return { ...k, x: left.x, y: left.y, w: right.x - left.x };
+  });
+  return { seen: view.flat, keys, draw: solidKeyboard(view, layout, style) };
 }
 
 // The run's sheet music, measured and rasterised before the first frame is drawn.

@@ -2,8 +2,9 @@ import { drawNumbers } from "./fingers.js";
 import { noteRects } from "./roll.js";
 
 // The notes falling onto the keyboard at music time tMusic, from the roll's top to the keys' top
-// edge: a glow under them all, then each note with a light edge, then the fingers' numbers.
-export function drawNotes(ctx, notes, tMusic, layout, style, rollTop = 0) {
+// edge: a glow under them all, then each note with a light edge, then the fingers' numbers. `seen`
+// maps a point of the roll to where it shows, for a roll seen at an angle.
+export function drawNotes(ctx, notes, tMusic, layout, style, rollTop = 0, seen = null) {
   const keys = new Map(layout.map((k) => [k.pitch, k]));
   const keyboardTop = layout[0].y;
   const look = style.notes;
@@ -19,7 +20,8 @@ export function drawNotes(ctx, notes, tMusic, layout, style, rollTop = 0) {
     const top = r.y > rollTop ? look.cornerRadius : 0;
     const bottom = sounding ? 0 : look.cornerRadius;
     ctx.beginPath();
-    ctx.roundRect(r.x, r.y, r.w, r.h, [top, top, bottom, bottom]);
+    if (seen) seenRect(ctx, r, top, bottom, seen);
+    else ctx.roundRect(r.x, r.y, r.w, r.h, [top, top, bottom, bottom]);
   };
 
   // Every note's glow first, so no glow lies over another note.
@@ -56,5 +58,35 @@ export function drawNotes(ctx, notes, tMusic, layout, style, rollTop = 0) {
   }
 
   const numbered = ordered.filter((r) => r.finger);
-  if (numbered.length) drawNumbers(ctx, numbered, style);
+  const shown = seen ? numbered.map((r) => upright(r, seen, keyboardTop)) : numbered;
+  if (shown.length) drawNumbers(ctx, shown, style);
+}
+
+// A note's outline as `seen` shows it, its top corners and its bottom ones rounded.
+function seenRect(ctx, { x, y, w, h }, top, bottom, seen) {
+  const at = (px, py) => Object.values(seen(px, py));
+  const [t, b] = [top, bottom].map((radius) => Math.min(radius, w / 2, h / 2));
+  const [right, end] = [x + w, y + h];
+  ctx.moveTo(...at(x + t, y));
+  ctx.lineTo(...at(right - t, y));
+  ctx.quadraticCurveTo(...at(right, y), ...at(right, y + t));
+  ctx.lineTo(...at(right, end - b));
+  ctx.quadraticCurveTo(...at(right, end), ...at(right - b, end));
+  ctx.lineTo(...at(x + b, end));
+  ctx.quadraticCurveTo(...at(x, end), ...at(x, end - b));
+  ctx.lineTo(...at(x, y + t));
+  ctx.quadraticCurveTo(...at(x, y), ...at(x + t, y));
+  ctx.closePath();
+}
+
+// The upright rectangle a note's number is set in: the note's own height where it shows, and its
+// width at its near end, where the number is. The number is whole at the keys, and shrinks beyond
+// them as the lanes do.
+function upright(r, seen, keyboardTop) {
+  const far = seen(r.x + r.w / 2, r.y);
+  const [left, right] = [seen(r.x, r.y + r.h), seen(r.x + r.w, r.y + r.h)];
+  const h = left.y - far.y;
+  const w = right.x - left.x;
+  const scale = w / (seen(r.x + r.w, keyboardTop).x - seen(r.x, keyboardTop).x);
+  return { ...r, x: left.x, y: far.y, w, h, full: (r.full * h) / r.h, scale };
 }

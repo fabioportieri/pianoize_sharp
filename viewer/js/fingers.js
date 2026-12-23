@@ -24,8 +24,10 @@ export function fingered(json, notes) {
 }
 
 // Where a note's number goes, from its rectangle: inside, near the bottom, or above a note too
-// short to hold it. A long note keeps its number inside while it shrinks into the keys.
-export function numberAt(rect, { size, pad }) {
+// short to hold it. A long note keeps its number inside while it shrinks into the keys. A
+// rectangle seen from further away has a `scale` its number shrinks by.
+export function numberAt(rect, look) {
+  const [size, pad] = [look.size, look.pad].map((length) => length * (rect.scale ?? 1));
   const inside = rect.full >= size + 2 * pad;
   const y = inside ? rect.y + rect.h - pad - size / 2 : rect.y - pad - size / 2;
   return { x: rect.x + rect.w / 2, y, inside };
@@ -35,13 +37,13 @@ export function numberAt(rect, { size, pad }) {
 export function drawNumbers(ctx, rects, style) {
   const look = style.notes.finger;
   ctx.save();
-  ctx.font = `${look.weight} ${look.size}px ${style.cards.fontFamily}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
   for (const r of rects) {
     const { x, y, inside } = numberAt(r, look);
     ctx.save();
+    ctx.font = `${look.weight} ${look.size * (r.scale ?? 1)}px ${style.cards.fontFamily}`;
     if (inside) {
       // Cut by the note's own edges as it comes in and as it goes under the keys.
       ctx.beginPath();

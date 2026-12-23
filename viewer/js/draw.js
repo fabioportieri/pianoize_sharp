@@ -16,12 +16,17 @@ export function drawFrame(ctx, t, data, style, bare = false) {
   }
   const tMusic = t - data.timeline.music_start;
   const rollTop = data.sheet ? style.sheet.height : 0;
-  drawRoll(ctx, data.layout, style, data.background, bare, rollTop);
+  // The solid view shows the keys, and the lanes beyond them, at an angle: `keys` is where each
+  // key's far end shows, for what is drawn from there.
+  const { solid } = data;
+  const keys = solid ? solid.keys : data.layout;
+  drawRoll(ctx, keys, style, data.background, bare, rollTop, solid && lanes(data.layout, solid));
   // The keys go over the notes, which slide under them, and the light where they meet goes
   // over both.
-  drawNotes(ctx, data.notes, tMusic, data.layout, style, rollTop);
-  drawKeyboard(ctx, data.layout, pressed(data.notes, tMusic), style);
-  drawSparks(ctx, data.notes, tMusic, data.layout, style);
+  drawNotes(ctx, data.notes, tMusic, data.layout, style, rollTop, solid?.seen);
+  if (solid) ctx.drawImage(solid.draw(data.notes, tMusic), 0, 0);
+  else drawKeyboard(ctx, data.layout, pressed(data.notes, tMusic), style);
+  drawSparks(ctx, data.notes, tMusic, keys, style);
   // The home page and the thumbnail have no cards.
   const opacity = titleOpacity(t, data.timeline, style.cards.fadeSeconds);
   if (opacity > 0 && data.cards) {
@@ -30,7 +35,7 @@ export function drawFrame(ctx, t, data, style, bare = false) {
     // Over the falling notes, the shadow keeps the lines readable.
     ctx.shadowColor = style.cards.shadow;
     ctx.shadowBlur = style.cards.shadowBlur;
-    drawCard(ctx, data.cards.title, style, rollTop, data.layout[0].y);
+    drawCard(ctx, data.cards.title, style, rollTop, keys[0].y);
     ctx.restore();
   }
   // Last: the notes' glow, the beams and the sparks go past the roll's top.
@@ -71,7 +76,7 @@ function drawMoment(ctx, data, style, zoom, under = null) {
   // card: the thumbnail's lines are its own, and its moment may come before the card's end.
   const t = data.timeline.music_start + data.thumbnail.music_seconds;
   const notes = data.notes.map(({ finger, ...note }) => note);
-  drawFrame(fctx, t, { ...data, notes, cards: null, sheet: null }, style, Boolean(under));
+  drawFrame(fctx, t, { ...data, notes, cards: null, sheet: null, solid: null }, style, Boolean(under));
   ctx.drawImage(frame, view.x, view.y, view.w, view.h, 0, 0, style.width, style.height);
 }
 
@@ -262,7 +267,7 @@ function thumbnailLines(ctx, lines, style) {
 
 // The roll's background above the keys: its light, over the run's picture if it has one, and a
 // line up from each C. A bare roll has only the lines.
-function drawRoll(ctx, layout, style, background, bare, top) {
+function drawRoll(ctx, layout, style, background, bare, top, slanted = null) {
   const height = layout[0].y - top;
   ctx.save();
   ctx.translate(0, top);
@@ -272,10 +277,27 @@ function drawRoll(ctx, layout, style, background, bare, top) {
   }
   ctx.fillStyle = style.roll.octaveLine;
   const width = style.roll.octaveLineWidth;
-  for (const k of layout) {
-    if (k.pitch % 12 === 0) ctx.fillRect(Math.round(k.x - width / 2), 0, width, height);
+  if (slanted) {
+    ctx.strokeStyle = style.roll.octaveLine;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (const [far, near] of slanted) {
+      ctx.moveTo(far.x, far.y);
+      ctx.lineTo(near.x, near.y);
+    }
+    ctx.stroke();
+  } else {
+    for (const k of layout) {
+      if (k.pitch % 12 === 0) ctx.fillRect(Math.round(k.x - width / 2), 0, width, height);
+    }
   }
   ctx.restore();
+}
+
+// Each C's line in the solid view, from the roll's top to the keys.
+function lanes(layout, { seen }) {
+  const cs = layout.filter((k) => k.pitch % 12 === 0);
+  return cs.map((k) => [seen(k.x, 0), seen(k.x, k.y)]);
 }
 
 // The background picture filling a width × height area at the top left, under the roll's light

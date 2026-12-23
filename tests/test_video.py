@@ -585,6 +585,61 @@ def test_render_video_does_not_overwrite_the_fingering(fingered):
     assert seen == []
 
 
+def test_prepare_names_the_view(tmp_path, fake_fluidsynth, hands_midi, monkeypatch):
+    (tmp_path / "node_modules" / "three").mkdir(parents=True)
+    monkeypatch.setattr(video, "VIEWER", tmp_path)
+    midi = hands_midi([(0, 480, 72, 80)], [(0, 480, 48, 80)])
+    given = (midi, "Title\n", tmp_path / "font.sf2")
+    views = []
+    for name, view in (("flat", ()), ("solid", ("3d",))):
+        run = tmp_path / name
+        run.mkdir()
+        video.prepare(*given, run, 0.5, None, None, None, *view)
+        views.append(json.loads((run / "manifest.json").read_text())["view"])
+    assert views == ["flat", "3d"]
+
+
+def test_only_the_solid_view_needs_three(tmp_path, fake_fluidsynth, hands_midi, monkeypatch):
+    monkeypatch.setattr(video, "VIEWER", tmp_path)
+    midi = hands_midi([(0, 480, 72, 80)], [(0, 480, 48, 80)])
+    given = (midi, "Title\n", tmp_path / "font.sf2", tmp_path, 0.5, None, None, None)
+    video.prepare(*given, "flat")
+    fake_fluidsynth.calls.clear()
+    with pytest.raises(video.VideoError, match="three is not installed; run npm ci in"):
+        video.prepare(*given, "3d")
+    assert fake_fluidsynth.calls == []
+
+
+@pytest.mark.parametrize("command", ["preview-video", "render-video"])
+def test_the_view_is_handed_on(inputs, fake_tools, monkeypatch, command):
+    seen = []
+
+    def prepare(*args):
+        seen.append(args[8])
+        raise video.VideoError("stop here")
+
+    monkeypatch.setattr(video, "prepare", prepare)
+    args = [command, str(inputs["midi"]), "--cards", str(inputs["cards"])]
+    args += ["--soundfont", str(inputs["soundfont"])]
+    if command == "render-video":
+        args += ["-o", str(inputs["midi"].parent / "out.mp4")]
+    for view in ([], ["--view", "3d"]):
+        assert CliRunner().invoke(app, args + view).output == "error: stop here\n"
+    assert seen == ["flat", "3d"]
+
+
+@pytest.mark.parametrize("command", ["preview-video", "render-video"])
+def test_the_solid_view_takes_no_sheet(inputs, command):
+    args = [command, str(inputs["midi"]), "--cards", str(inputs["cards"]), "--view", "3d"]
+    args += ["--soundfont", str(inputs["soundfont"])]
+    args += ["--sheet", str(inputs["cards"]), "--keys", "C"]
+    if command == "render-video":
+        args += ["-o", str(inputs["midi"].parent / "out.mp4")]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 2
+    assert "leaves no room for --sheet" in result.output
+
+
 def test_render_video_without_a_sheet_notates_nothing(inputs, fake_tools, monkeypatch):
     seen = []
 

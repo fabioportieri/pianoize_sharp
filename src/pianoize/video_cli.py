@@ -5,7 +5,7 @@ from __future__ import annotations
 import shlex
 import tempfile
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import mido
 import typer
@@ -54,6 +54,13 @@ _FINGERING = typer.Option(
     dir_okay=False,
 )
 
+View = Literal["flat", "3d"]
+_VIEW = typer.Option(
+    "--view",
+    help="flat, or 3d for keys seen from above at an angle, with the notes coming along their "
+    "plane. The thumbnail is flat.",
+)
+
 # The findings a score that is not playable is refused with; the check prints the rest.
 _FINDINGS_SHOWN = 5
 
@@ -98,6 +105,11 @@ def _read(
         "off the sixteenth grid"
     )
     return midi, notation
+
+
+def _refuse_sheet_in_3d(view: str, sheet_path: Path | None) -> None:
+    if view == "3d" and sheet_path is not None:
+        raise typer.BadParameter("leaves no room for --sheet", param_hint="--view 3d")
 
 
 def _read_fingers(path: Path | None, midi: mido.MidiFile) -> str | None:
@@ -179,11 +191,13 @@ def preview_video(
     sheet_path: Annotated[Path | None, _SHEET] = None,
     keys: Annotated[str | None, _KEYS] = None,
     fingering_path: Annotated[Path | None, _FINGERING] = None,
+    view: Annotated[View, _VIEW] = "flat",
     gain: Annotated[float, typer.Option(help="FluidSynth's master gain.")] = 0.5,
 ) -> None:
     """Serve the falling-notes video as a page to watch in a browser."""
     _stop_on_signals()
     soundfont = _soundfont_path(soundfont)
+    _refuse_sheet_in_3d(view, sheet_path)
     midi, notation = _read(midi_path, sheet_path, keys)
     fingers = _read_fingers(fingering_path, midi)
     cards_text = _read_cards(cards)
@@ -193,7 +207,7 @@ def preview_video(
         with tempfile.TemporaryDirectory(dir=midi_path.parent, prefix=".preview-") as tmp:
             run_dir = Path(tmp)
             _, peak = video.prepare(
-                midi, cards_text, soundfont, run_dir, gain, background, notation, fingers
+                midi, cards_text, soundfont, run_dir, gain, background, notation, fingers, view
             )
             _report_peak(peak)
             server = serve.start(video.VIEWER, run_dir)
@@ -230,6 +244,7 @@ def render_video(
     sheet_path: Annotated[Path | None, _SHEET] = None,
     keys: Annotated[str | None, _KEYS] = None,
     fingering_path: Annotated[Path | None, _FINGERING] = None,
+    view: Annotated[View, _VIEW] = "flat",
     gain: Annotated[float, typer.Option(help="FluidSynth's master gain.")] = 0.5,
 ) -> None:
     """Render the falling-notes video to an MP4, captured in Chrome and encoded with ffmpeg,
@@ -240,12 +255,13 @@ def render_video(
     inputs = [p for p in given if p is not None]
     for path in (out, video.thumbnail_path(out)):
         _refuse_input(path, inputs, "--out")
+    _refuse_sheet_in_3d(view, sheet_path)
     midi, notation = _read(midi_path, sheet_path, keys)
     fingers = _read_fingers(fingering_path, midi)
     cards_text = _read_cards(cards)
     try:
         moments, peak, loudness = video.render_video(
-            midi, cards_text, soundfont, out, gain, background, notation, fingers
+            midi, cards_text, soundfont, out, gain, background, notation, fingers, view
         )
     except (roll.RollError, sheet.SheetError, video.VideoError, RenderError, OSError) as exc:
         raise _fail(str(exc)) from exc

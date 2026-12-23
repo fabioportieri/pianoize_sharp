@@ -7,8 +7,8 @@ pianoize render MIDI -o OUT.wav
 pianoize export-arrangement ARRANGED.mid -o ARRANGED.json
 pianoize export-sheet ARRANGED.mid --sheet SCORE.txt --keys KEYS -o SHEET.json
 pianoize finger ARRANGED.mid -o FINGERING.json [--hand-size small|medium|large] [--explain A-B] [--fixes FIXES.txt]
-pianoize preview-video ARRANGED.mid --cards CARDS.txt [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json]
-pianoize render-video ARRANGED.mid --cards CARDS.txt -o OUT.mp4 [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json]
+pianoize preview-video ARRANGED.mid --cards CARDS.txt [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json] [--view flat|3d]
+pianoize render-video ARRANGED.mid --cards CARDS.txt -o OUT.mp4 [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json] [--view flat|3d]
 ```
 
 ## Rendering a MIDI file
@@ -142,9 +142,18 @@ A fix is always kept, with a `strained:` line where it asks for more than the ha
 
 A fingering whose notes are not the MIDI's is refused: run `pianoize finger` again after the arrangement changes. The same MIDI gives a byte-identical file.
 
+## The solid view
+
+`--view 3d`, on `preview-video` and `render-video`, shows the keys in three dimensions, from above and at an angle, going down as they are played, with the notes coming towards them along the same plane. `--view flat` is the default, and its frames don't change.
+
+- **The keys shown** are the song's range with 2 white keys beside it, and at least 34 white keys. The camera stays put for the whole song.
+- **`--fingering` and `--background` work as in the flat view.** `--sheet` with it is a usage error, since the band would leave the notes no room. The thumbnail stays flat.
+- **It needs `npm ci` in `viewer/`,** for the preview too, since three.js draws the keys. The home page has no solid view.
+- **Its frames depend on the graphics card and its driver** as well as on Chrome, since WebGL draws the keys.
+
 ## Previewing
 
-`pianoize preview-video ARRANGED.mid --cards CARDS.txt [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json] [--soundfont SF2] [--gain G]` serves the video as a page to watch in a browser. `--soundfont` defaults to `$PIANOIZE_SOUNDFONT`, and `--gain` to 0.5, as in `render`.
+`pianoize preview-video ARRANGED.mid --cards CARDS.txt [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json] [--view flat|3d] [--soundfont SF2] [--gain G]` serves the video as a page to watch in a browser. `--soundfont` defaults to `$PIANOIZE_SOUNDFONT`, and `--gain` to 0.5, as in `render`.
 
 ```
 peak 0.412
@@ -164,7 +173,7 @@ It exports the notes, renders the audio with FluidSynth, pads or cuts it to the 
 
 ## Rendering the video
 
-`pianoize render-video ARRANGED.mid --cards CARDS.txt -o OUT.mp4 [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json] [--soundfont SF2] [--gain G]` writes the MP4, and beside it `OUT.jpg`, its [thumbnail](#the-thumbnail). One run does this, in order:
+`pianoize render-video ARRANGED.mid --cards CARDS.txt -o OUT.mp4 [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json] [--view flat|3d] [--soundfont SF2] [--gain G]` writes the MP4, and beside it `OUT.jpg`, its [thumbnail](#the-thumbnail). One run does this, in order:
 
 1. With `--sheet`, checks the score and notates it.
 2. Checks the cards, copies the background if there is one, engraves the sheet if there is one and exports the notes.
@@ -227,7 +236,7 @@ Usage errors exit 2: an `-o` that is the MIDI, the cards file, the SoundFont, th
 - an `-o` that is a directory, before anything renders;
 - `node not found on PATH; install Node.js`;
 - `ffmpeg not found on PATH; install ffmpeg`;
-- `playwright-core is not installed; run npm ci in …/viewer`;
+- `playwright-core is not installed; run npm ci in …/viewer`, and the same for `three` with `--view 3d`;
 - `ffmpeg failed to measure the loudness (N): …`;
 - the arrangement, cards, background and sheet errors above, a SoundFont FluidSynth can't load, a missing FluidSynth, and a failed ffmpeg, whose last lines are printed;
 - `node failed (N); its error is above`, when Chrome did not start or the page did not load.
@@ -258,6 +267,8 @@ Two renders of the same inputs with the same Chrome and ffmpeg gave identical fr
 | `js/transport.js` | The player: play and pause, the time, the seek bar, and the click and keys for them, over the `<audio>` element. |
 | `js/timeline.js` | The timeline: draws the times and each hand's notes, seeks on a click, and picks a passage on a drag. |
 | `js/revise.js` | The revision panel: the passage's marks, and the prompt that asks the agent to revise it. |
+| `js/space.js` | The solid view's geometry: its camera, where a point of the roll shows in it, and how far down each key is. |
+| `js/scene.js` | The solid view's keys, drawn by three.js. Only a run with `--view 3d` loads it. |
 | `js/main.js` | Loads the manifest, the notes, the picture and the sheet, and runs the page in one of its three modes. |
 | `tools/capture.mjs` | Loads the page in Chrome and writes a PNG per frame to stdout, with Chrome's fast PNG encoder. |
 | `images/social.png` | The page's link preview (`og:image`), which is also the README's hero and the repository's social preview: a 1920×960 frame the viewer drew from made-up notes, beside the name and the tagline. |
