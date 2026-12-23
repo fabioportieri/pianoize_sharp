@@ -1,11 +1,13 @@
 // The solid keys, drawn by three.js on a canvas of their own, which the frame lays over the notes.
 // Only the solid view loads this module, and three.js with it.
 import * as THREE from "../node_modules/three/build/three.module.js";
+import { handShape } from "./handshape.js";
 import { pressed } from "./roll.js";
 import { dips } from "./space.js";
 
 // The keyboard in `space`, as a function that draws it at a music time and returns its canvas.
-export function solidKeyboard(space, layout, style) {
+// `pose` gives the hands over it (hands.js), and null leaves them out.
+export function solidKeyboard(space, layout, style, pose = null) {
   const { solid } = style;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(1);
@@ -29,6 +31,7 @@ export function solidKeyboard(space, layout, style) {
     return { ...k, mesh, length: k.black ? solid.blackLength : solid.whiteLength };
   });
   scene.add(felt(space, style));
+  const shapes = new Map();
 
   return (notes, tMusic) => {
     const down = dips(notes, tMusic, solid);
@@ -38,6 +41,10 @@ export function solidKeyboard(space, layout, style) {
       k.mesh.material = look[lit.get(k.pitch)] ?? look.idle;
       const sunk = (down.get(k.pitch) ?? 0) * solid.travel;
       k.mesh.rotation.x = Math.asin(sunk / (solid.pivot + solid.whiteLength));
+    }
+    for (const at of pose?.(tMusic, down) ?? []) {
+      if (!shapes.has(at.hand)) shapes.set(at.hand, handShape(scene, at.hand, style));
+      shapes.get(at.hand)(at);
     }
     renderer.render(scene, camera);
     return renderer.domElement;
@@ -136,13 +143,13 @@ function light(scene, { lamp, sky }) {
   const sun = new THREE.DirectionalLight(lamp.colour, lamp.strength);
   sun.position.set(...lamp.from);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 1024);
+  sun.shadow.mapSize.set(4096, 2048);
   sun.shadow.radius = lamp.softness;
   sun.shadow.normalBias = 0.5;
   // The shadows' picture runs along the keyboard, whose length is its long side.
   sun.shadow.camera.up.set(0, 0, -1);
   Object.assign(sun.shadow.camera, {
-    left: -700, right: 700, top: 200, bottom: -200, near: 10, far: 2000,
+    left: -700, right: 700, top: 350, bottom: -350, near: 10, far: 2000,
   });
   scene.add(sun);
 }

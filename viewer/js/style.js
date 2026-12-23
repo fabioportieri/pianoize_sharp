@@ -71,6 +71,8 @@ export const style = {
     fov: 48,
     pitch: 62,
     strike: 0.47,
+    // The finger numbers' size at the keys, as a share of the flat view's.
+    number: 0.85,
     // The keys shown are the song's range with this many white keys beside it, and no fewer
     // than fewestKeys.
     room: 2,
@@ -91,6 +93,59 @@ export const style = {
     // Darker than the flat view's, since the light falls on it.
     blackKey: "#08090b",
     roughness: { white: 0.45, black: 0.25 },
+    // The hands, a right one's sizes, the thumb first. Places are [x, z] or [x, y, z] from where the
+    // middle finger's tip rests.
+    hand: {
+      rest: [[-47, 30], [-23.5, 5], [0, 0], [23.5, 4], [46, 22]],
+      // How far from the landing line each finger plays on a white key and on a black one.
+      onWhite: [134, 109, 104, 108, 126],
+      onBlack: [86, 78, 74, 77, 86],
+      hover: [7, 12, 12, 12, 12],
+      clear: 14, // within this of the black keys, a finger rests higher
+      knuckles: [[-21, 50, 70], [0, 53, 67], [20, 50, 72], [37, 43, 80]],
+      carpals: [[-14, 44, 138], [-2, 47, 138], [10, 45, 139], [20, 40, 141]],
+      wrist: [3, 40, 150],
+      thumbRoot: [-24, 32, 122],
+      thumbBulge: [-0.8, 0.6, 0],
+      // Each finger's bones, from its knuckle on; the thumb's from its root by the wrist.
+      bones: [[50, 41, 34], [44, 26, 20], [48, 30, 21], [45, 28, 21], [42, 26, 22]],
+      tip: 7, // a fingertip's radius
+      // The radii of each finger from its root to its tip, of the palm's bones from the wrist to
+      // the knuckles, of the web by the thumb, and of the forearm from the wrist to the elbow.
+      radii: {
+        fingers: [[14, 11.5, 10, 7], [10, 8.8, 8, 7], [10, 9, 8, 7], [10, 8.6, 7.8, 7], [9, 7.8, 7.2, 7]],
+        palm: [15, 11.5],
+        web: 12,
+        arm: [23, 38],
+      },
+      skin: "#c98f6b",
+      roughness: 0.7,
+      touchGlow: 0.35,
+      // The elbow beside the body, how far it goes along with the hand, and how much of the way
+      // towards it the hand turns.
+      arm: { x: 150, y: 20, z: 420, follow: 0.55, turn: 0.45 },
+      // How far from its resting place a finger reaches: sideways each its own way, and along the
+      // keys, inward being less. When a key gets further away than its bones reach by this share, it lets
+      // the key go.
+      sideways: [[-54, 75], [-42, 40], [-45, 45], [-42, 42], [-45, 46]],
+      inward: [-6, 45],
+      give: 0.03,
+      // The hand's place: how much its thumb alone and the keys it still holds count beside a finger
+      // that strikes, and what moving it costs.
+      thumbWeight: 0.4,
+      heldWeight: 0.5,
+      quiet: 0.12,
+      leap: 90, // a move this long is held back half as much
+      travel: 0.45, // the longest it takes over a move
+      leapRise: 18,
+      leapSpeed: 500,
+      // A finger's way to a key or back: its seconds, its rise on the way, and how much of a
+      // neighbour's stretch a resting finger follows.
+      reach: 0.14,
+      hurry: 0.6, // the most of the time between two of its notes a finger spends on the way
+      lift: 12,
+      follow: 0.5,
+    },
     // A lit key's own light, over what falls on it.
     glow: 0.55,
     sky: { above: "#ffffff", below: "#4a4e58", strength: 1.3 },

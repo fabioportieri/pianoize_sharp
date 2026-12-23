@@ -58,7 +58,7 @@ export function drawNotes(ctx, notes, tMusic, layout, style, rollTop = 0, seen =
   }
 
   const numbered = ordered.filter((r) => r.finger);
-  const shown = seen ? numbered.map((r) => upright(r, seen, keyboardTop)) : numbered;
+  const shown = seen ? numbered.map((r) => upright(r, seen, keyboardTop, style)) : numbered;
   if (shown.length) drawNumbers(ctx, shown, style);
 }
 
@@ -80,13 +80,14 @@ function seenRect(ctx, { x, y, w, h }, top, bottom, seen) {
 }
 
 // The upright rectangle a note's number is set in: the note's own height where it shows, and its
-// width at its near end, where the number is. The number is whole at the keys, and shrinks beyond
-// them as the lanes do.
-function upright(r, seen, keyboardTop) {
+// width at its near end, where the number is. The number shrinks away from the keys as
+// the lanes do.
+function upright(r, seen, keyboardTop, style) {
   const far = seen(r.x + r.w / 2, r.y);
   const [left, right] = [seen(r.x, r.y + r.h), seen(r.x + r.w, r.y + r.h)];
   const h = left.y - far.y;
   const w = right.x - left.x;
-  const scale = w / (seen(r.x + r.w, keyboardTop).x - seen(r.x, keyboardTop).x);
+  const narrowed = w / (seen(r.x + r.w, keyboardTop).x - seen(r.x, keyboardTop).x);
+  const scale = narrowed * style.solid.number;
   return { ...r, x: left.x, y: far.y, w, h, full: (r.full * h) / r.h, scale };
 }

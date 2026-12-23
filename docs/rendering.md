@@ -147,7 +147,8 @@ A fingering whose notes are not the MIDI's is refused: run `pianoize finger` aga
 `--view 3d`, on `preview-video` and `render-video`, shows the keys in three dimensions, from above and at an angle, going down as they are played, with the notes coming towards them along the same plane. `--view flat` is the default, and its frames don't change.
 
 - **The keys shown** are the song's range with 2 white keys beside it, and at least 34 white keys. The camera stays put for the whole song.
-- **`--fingering` and `--background` work as in the flat view.** `--sheet` with it is a usage error, since the band would leave the notes no room. The thumbnail stays flat.
+- **With `--fingering`, two hands play the keys,** each note with its finger, which takes its hand's colour from the middle joint on while it holds the key. They are plain shapes, worked out from the notes and the fingers alone, so the same inputs give the same movement. A finger lets a key go before its note ends where it is needed for the next one, or where the hand has to move on.
+- **`--background` works as in the flat view.** `--sheet` with it is a usage error, since the band would leave the notes no room. The thumbnail stays flat.
 - **It needs `npm ci` in `viewer/`,** for the preview too, since three.js draws the keys. The home page has no solid view.
 - **Its frames depend on the graphics card and its driver** as well as on Chrome, since WebGL draws the keys.
 
@@ -268,7 +269,9 @@ Two renders of the same inputs with the same Chrome and ffmpeg gave identical fr
 | `js/timeline.js` | The timeline: draws the times and each hand's notes, seeks on a click, and picks a passage on a drag. |
 | `js/revise.js` | The revision panel: the passage's marks, and the prompt that asks the agent to revise it. |
 | `js/space.js` | The solid view's geometry: its camera, where a point of the roll shows in it, and how far down each key is. |
-| `js/scene.js` | The solid view's keys, drawn by three.js. Only a run with `--view 3d` loads it. |
+| `js/hands.js` | The hands' movement in the solid view: where each joint is at a time, from the notes and their fingers. |
+| `js/handshape.js` | The hands' shapes, drawn by three.js. |
+| `js/scene.js` | The solid view's scene, drawn by three.js. Only a run with `--view 3d` loads it. |
 | `js/main.js` | Loads the manifest, the notes, the picture and the sheet, and runs the page in one of its three modes. |
 | `tools/capture.mjs` | Loads the page in Chrome and writes a PNG per frame to stdout, with Chrome's fast PNG encoder. |
 | `images/social.png` | The page's link preview (`og:image`), which is also the README's hero and the repository's social preview: a 1920×960 frame the viewer drew from made-up notes, beside the name and the tagline. |
