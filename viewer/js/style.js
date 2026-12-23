@@ -96,6 +96,9 @@ export const style = {
     // A line of the hand's light colour just inside a note's edge.
     edgeWidth: 1.5,
     edgeOpacity: 0.6,
+    // The finger's number in a note, dark on its hand's colour, `pad` pixels from its bottom.
+    // Above a note too short for it, it has the hand's light colour, with an outline.
+    finger: { size: 22, weight: 700, colour: "#0c0e11", pad: 5, outline: 5 },
   },
 
   // Where a sounding note meets its key, a light on the keys' top edge: it flashes at the

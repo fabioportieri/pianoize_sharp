@@ -67,10 +67,11 @@ function drawMoment(ctx, data, style, zoom, under = null) {
     under(fctx);
     fctx.setTransform(1, 0, 0, 1, 0, 0);
   }
-  // Without the sheet, too small to read in a thumbnail, and without the title card: the
-  // thumbnail's lines are its own, and its moment may come before the card's end.
+  // Without the sheet and the fingers, too small to read in a thumbnail, and without the title
+  // card: the thumbnail's lines are its own, and its moment may come before the card's end.
   const t = data.timeline.music_start + data.thumbnail.music_seconds;
-  drawFrame(fctx, t, { ...data, cards: null, sheet: null }, style, Boolean(under));
+  const notes = data.notes.map(({ finger, ...note }) => note);
+  drawFrame(fctx, t, { ...data, notes, cards: null, sheet: null }, style, Boolean(under));
   ctx.drawImage(frame, view.x, view.y, view.w, view.h, 0, 0, style.width, style.height);
 }
 

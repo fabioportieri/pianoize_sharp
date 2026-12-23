@@ -6,8 +6,9 @@ How pianoize turns a two-hand arrangement into a falling-notes video: the notes 
 pianoize render MIDI -o OUT.wav
 pianoize export-arrangement ARRANGED.mid -o ARRANGED.json
 pianoize export-sheet ARRANGED.mid --sheet SCORE.txt --keys KEYS -o SHEET.json
-pianoize preview-video ARRANGED.mid --cards CARDS.txt [--background PICTURE] [--sheet SCORE.txt --keys KEYS]
-pianoize render-video ARRANGED.mid --cards CARDS.txt -o OUT.mp4 [--background PICTURE] [--sheet SCORE.txt --keys KEYS]
+pianoize finger ARRANGED.mid -o FINGERING.json [--hand-size small|medium|large] [--explain A-B]
+pianoize preview-video ARRANGED.mid --cards CARDS.txt [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json]
+pianoize render-video ARRANGED.mid --cards CARDS.txt -o OUT.mp4 [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json]
 ```
 
 ## Rendering a MIDI file
@@ -117,9 +118,24 @@ Piano sound: a made-up credit line
 
 A song's file is a few megabytes, most of it the pages' SVG.
 
+## The finger numbers
+
+`--fingering FINGERING.json`, on `preview-video` and `render-video`, draws the finger that plays each note, 1 for the thumb to 5, as a number in the note, near its bottom, or just above a note too short to hold it. Without it no frame changes. The thumbnail has no numbers: they would be too small to read. Their size and colours are `style.js`'s `notes.finger`.
+
+`pianoize finger ARRANGED.mid -o FINGERING.json [--hand-size small|medium|large] [--explain A-B]` writes the file, for a playable or an intermediate arrangement. It chooses the easiest fingering of each hand's whole part by the costs of what a pianist avoids, such as stretches, the thumb on a black key or one finger on two keys in a row. It prints a `strained:` line for each place where the hand can't reach a chord or hold a key to its end, and `--explain` prints the notes of bars A to B with the next best finger and what each cost was for. A hand with more keys down than fingers can cover is an error.
+
+| field | meaning |
+| --- | --- |
+| `format_version` | The format's version, `1`. `viewer/js/fingers.js` refuses another, and `tests/test_fingering.py` checks the two agree. |
+| `fingers` | Every note of the arrangement JSON, in its order. |
+| `fingers[].pitch`, `fingers[].hand`, `fingers[].on` | The note's, as in [the arrangement JSON](#the-arrangement-json). |
+| `fingers[].finger` | 1, the thumb, to 5, the little finger. |
+
+A fingering whose notes are not the MIDI's is refused: run `pianoize finger` again after the arrangement changes. The same MIDI gives a byte-identical file.
+
 ## Previewing
 
-`pianoize preview-video ARRANGED.mid --cards CARDS.txt [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--soundfont SF2] [--gain G]` serves the video as a page to watch in a browser. `--soundfont` defaults to `$PIANOIZE_SOUNDFONT`, and `--gain` to 0.5, as in `render`.
+`pianoize preview-video ARRANGED.mid --cards CARDS.txt [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json] [--soundfont SF2] [--gain G]` serves the video as a page to watch in a browser. `--soundfont` defaults to `$PIANOIZE_SOUNDFONT`, and `--gain` to 0.5, as in `render`.
 
 ```
 peak 0.412
@@ -139,7 +155,7 @@ It exports the notes, renders the audio with FluidSynth, pads or cuts it to the 
 
 ## Rendering the video
 
-`pianoize render-video ARRANGED.mid --cards CARDS.txt -o OUT.mp4 [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--soundfont SF2] [--gain G]` writes the MP4, and beside it `OUT.jpg`, its [thumbnail](#the-thumbnail). One run does this, in order:
+`pianoize render-video ARRANGED.mid --cards CARDS.txt -o OUT.mp4 [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json] [--soundfont SF2] [--gain G]` writes the MP4, and beside it `OUT.jpg`, its [thumbnail](#the-thumbnail). One run does this, in order:
 
 1. With `--sheet`, checks the score and notates it.
 2. Checks the cards, copies the background if there is one, engraves the sheet if there is one and exports the notes.
@@ -197,7 +213,7 @@ The audio's end is FluidSynth's release tail; the MIDI's end is its last tick. T
 
 ### Errors
 
-Usage errors exit 2: an `-o` that is the MIDI, the cards file, the SoundFont, the background or the score (`would overwrite an input`), a MIDI, cards file, background or score that does not exist, the [sheet's](#the-sheet-music) two options without each other, and no `--soundfont` with `$PIANOIZE_SOUNDFONT` unset. Everything else prints `error: …` and exits 1:
+Usage errors exit 2: an `-o` that is the MIDI, the cards file, the SoundFont, the background, the score or the fingering (`would overwrite an input`), a MIDI, cards file, background, score or fingering that does not exist, the [sheet's](#the-sheet-music) two options without each other, and no `--soundfont` with `$PIANOIZE_SOUNDFONT` unset. Everything else prints `error: …` and exits 1:
 
 - an `-o` that is a directory, before anything renders;
 - `node not found on PATH; install Node.js`;
@@ -224,6 +240,7 @@ Two renders of the same inputs with the same Chrome and ffmpeg gave identical fr
 | `js/keyboard.js` | The 88 keys: their layout, the positions and sizes of the white and black keys, and drawing them, each lit by the hand pressing it, with the felt's shadow and the black keys' bevels. |
 | `js/sheet.js` | The sheet music: checks the sheet JSON against the arrangement, loads its pages so that nothing in them runs, fetches or restyles the page, finds the noteheads on them, and draws the band with the page at a time, its cursor and its sounding notes. |
 | `js/falling.js` | Draws the falling notes and their glow. |
+| `js/fingers.js` | The finger numbers: checks the fingering JSON against the arrangement, and places and draws them. |
 | `js/sparks.js` | The light where a note meets its key: the flare, the beam and the sparks, each a function of the time alone. |
 | `js/effects.js` | The effects panel, and `tune()`, which scales the glow, the flare, the beam and the sparks by its levels. |
 | `js/roll.js` | The data: `FORMAT_VERSION`, loading the notes, the title card's opacity at a time, which keys are pressed, and the falling notes' rectangles. |
@@ -239,9 +256,9 @@ Two renders of the same inputs with the same Chrome and ffmpeg gave identical fr
 | `images/sheet.png`, `images/sheet-score.txt` | The README's picture of the sheet music: a 1920×1080 preview frame of the made-up phrase in `sheet-score.txt`, whose comments say how to draw it again. |
 | `images/revise.png` | The README's picture of a revision being asked for: the home page at 1280×800, 1.5 pixels to one, playing the same made-up phrase with its sheet at 13.3 s, with the left hand picked from 9.6 to 14.4 s. |
 | `images/tower-of-flower.webp` | The README's moving clip: four bars of the Tower of Flower video, 338 of its 60 fps frames from 63.05 s, every second one scaled to 960×540 with ffmpeg and joined with `img2webp -loop 0 -lossy -q 70 -m 6 -d 33`. |
-| `test/` | Node tests of the layout, the data, the sparks, the effects' tuning, the timeline's places, the revision prompt, the background's fit, the sheet's page, cursor and place, and the thumbnail's title and colour. |
+| `test/` | Node tests of the layout, the data, the fingers' numbers, the sparks, the effects' tuning, the timeline's places, the revision prompt, the background's fit, the sheet's page, cursor and place, and the thumbnail's title and colour. |
 
-- **The manifest.** The run's directory is served at `/run/`. `/run/manifest.json` names the run's `arrangement.json` and `audio.wav`, its background picture or `null` and its `sheet.json` ([the sheet JSON](#exporting-the-sheet)) or `null`, and holds the cards' lines and the timeline's `music_start`, `title_end`, `music_end` and `end`.
+- **The manifest.** The run's directory is served at `/run/`. `/run/manifest.json` names the run's `arrangement.json` and `audio.wav`, its background picture or `null` its `sheet.json` ([the sheet JSON](#exporting-the-sheet)) or `null`, and its `fingering.json` ([the finger numbers](#the-finger-numbers)) or `null`, and holds the cards' lines and the timeline's `music_start`, `title_end`, `music_end` and `end`.
 - **Three modes.** With a run and no query, the page is the preview: the canvas fills the window above the player and beside an open panel, and a frame is drawn at the audio's time on every animation frame. With `?capture` only the canvas shows, at its own size, and the page draws nothing by itself; `capture.mjs` calls `window.pianoize.drawAt(t)` for frame `i` at `t = i / FPS` and screenshots it. Where `run/manifest.json` is a 404, as on GitHub Pages, it is the home page. It fetches the run's files by relative paths, so it works below a path too.
 - **The sync rule.** A key lights while `on <= tMusic < off`, where `tMusic` is the video's time minus `music_start`. A note's key lights on the first frame at or after its onset, so within one frame (1/60 s) of the sound's start. The sync test measured the key lighting on the onset's frame, while the Salamander piano's attack passes −40 dBFS (0.01) about 20 ms later. The flare, the beam and the sparks start at the note-on too, and none reaches the keys' bottom 40 pixels, which the test reads.
 - **Tests.** `cd viewer && npm ci && npm test` runs the Node tests. They need no browser.
@@ -251,11 +268,12 @@ The Python tests are `tests/test_roll.py`, `tests/test_sheet.py`, `tests/test_vi
 
 ### On GitHub Pages
 
-The page is at <https://zeikar.dev/pianoize/>; `zeikar.github.io/pianoize/` redirects there. It is the project's home page: what pianoize does, the stage with an empty keyboard and the file picker on it, the player, and the steps that make an arrangement. It asks for two files, and takes a third, chosen with its button or dropped anywhere on the page:
+The page is at <https://zeikar.dev/pianoize/>; `zeikar.github.io/pianoize/` redirects there. It is the project's home page: what pianoize does, the stage with an empty keyboard and the file picker on it, the player, and the steps that make an arrangement. It asks for two files, and takes two more, chosen with its button or dropped anywhere on the page:
 
 - **The arrangement JSON**, from `pianoize export-arrangement`, which the arranging skills run beside the render. A file that isn't JSON, has another `format_version`, has no `notes` array or has a pitch off the 88 keys is refused with its error. A MIDI is refused with a pointer to `export-arrangement`.
 - **Its audio**, such as the WAV `pianoize render` writes from the same MIDI. Any audio the browser plays will do; its metadata is read in a scratch element first, and audio the browser can't play is refused. It is required: the `<audio>` element is the page's clock.
 - **Its sheet JSON**, optional, from `pianoize export-sheet`, which the arranging skills run for a playable arrangement: the sheet music above the notes, as in the video. A sheet of another `format_version`, without pages, or that doesn't print every note of the arrangement and no other (by hand, pitch, `on` and `off`) is refused; one picked first waits for its arrangement, and a new arrangement drops a sheet that isn't its own. A picked file can come from anyone: the pictures go through an `<img>`, which runs no script and fetches nothing; the copy measured in the page keeps only the SVG shapes Verovio draws with and their geometry, and drops every paint, style, event and link attribute.
+- **Its fingering JSON**, optional, from `pianoize finger`: the [finger numbers](#the-finger-numbers). It is checked, waits and is dropped as a sheet is.
 
 A refused file replaces nothing, so what plays keeps playing. The error shows in the picker while a file is missing, and beside the files' names at the top once both play.
 

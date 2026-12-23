@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { keptSheet } from "../js/picker.js";
+import { keptFile } from "../js/picker.js";
 import { FORMAT_VERSION, checkSheet, cursorAt, pageAt, placed, sounding } from "../js/sheet.js";
 import { style } from "../js/style.js";
+
+const keptSheet = (...args) => keptFile(...args, checkSheet);
 
 const pages = [
   { svg: "a", start: 0, end: 8 },

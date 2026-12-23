@@ -772,6 +772,23 @@ def dump(fingered: list[Fingered]) -> str:
     return f"{header}\n{lines}\n]}}\n" if lines else f"{header}\n]}}\n"
 
 
+def check(text: str, exported: Sequence[dict]) -> None:
+    """Whether a fingering JSON is of the notes roll.export gives, in their order."""
+    try:
+        data = json.loads(text)
+        version, fingers = data["format_version"], data["fingers"]
+        found = [(f["pitch"], f["hand"], f["on"]) for f in fingers]
+        chosen = [f["finger"] for f in fingers]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise FingeringError("not a fingering JSON, as pianoize finger writes it") from exc
+    if version != FORMAT_VERSION:
+        raise FingeringError(f"format_version {version}, this pianoize reads {FORMAT_VERSION}")
+    if found != [(n["pitch"], n["hand"], n["on"]) for n in exported]:
+        raise FingeringError("its notes are not this MIDI's; run pianoize finger on it again")
+    if any(finger not in FINGERS for finger in chosen):
+        raise FingeringError("a finger is not a number from 1 to 5")
+
+
 def explain(fingered: Fingered, meter: Meter) -> str:
     """`bar 3 pos 4  RH  F4  1  next 4 (+35)  cross 40, stretch 3`: the finger, the next best one
     with what the whole line would cost more by it, and what this note costs."""

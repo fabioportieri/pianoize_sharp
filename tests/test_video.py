@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -194,6 +195,21 @@ def test_prepare_writes_the_sheet_and_names_it(tmp_path, fake_fluidsynth, made):
     )
     assert set(written) - set(without) == {"sheet.json"}
     assert [m.pop("sheet") for m in manifests] == [None, "sheet.json"]
+    assert manifests[0] == manifests[1]
+
+
+def test_prepare_writes_the_fingering_and_names_it(tmp_path, fake_fluidsynth, hands_midi):
+    midi = hands_midi([(0, 480, 72, 80)], [(0, 480, 48, 80)])
+    manifests = []
+    for name, text in (("without", None), ("with", "the fingers")):
+        run = tmp_path / name
+        run.mkdir()
+        video.prepare(midi, "Title\n", tmp_path / "font.sf2", run, 0.5, None, None, text)
+        manifests.append(json.loads((run / "manifest.json").read_text()))
+
+    assert (tmp_path / "with" / "fingering.json").read_text(encoding="utf-8") == "the fingers"
+    assert not (tmp_path / "without" / "fingering.json").exists()
+    assert [m.pop("fingering") for m in manifests] == [None, "fingering.json"]
     assert manifests[0] == manifests[1]
 
 
@@ -507,6 +523,66 @@ def test_render_video_hands_the_sheet_on(scored, monkeypatch):
     assert seen[0][0] is notated[0]
     # The fixture's own build opens no file; the command opens the MIDI once.
     assert sum(str(args[0]).endswith("arranged.mid") for args in opened if args) == 1
+
+
+@pytest.fixture
+def fingered(inputs, fake_fluidsynth, fake_tools, monkeypatch):
+    """Runs render-video with a fingering of `text`, or the MIDI's own, up to its preparing, and
+    returns the result, what the preparing was given and the fingering's path."""
+    seen = []
+
+    def prepare(*args):
+        seen.append(args)
+        raise video.VideoError("stop here")
+
+    monkeypatch.setattr(video, "prepare", prepare)
+    path = inputs["midi"].parent / "fingering.json"
+
+    def run(text=None, out="out.mp4"):
+        made = CliRunner().invoke(app, ["finger", str(inputs["midi"]), "-o", str(path)])
+        assert made.exit_code == 0, made.output
+        if text is not None:
+            path.write_text(text(path.read_text(encoding="utf-8")), encoding="utf-8")
+        args = ["render-video", str(inputs["midi"]), "--cards", str(inputs["cards"])]
+        args += ["--soundfont", str(inputs["soundfont"]), "--fingering", str(path)]
+        args += ["-o", str(path.parent / out)]
+        return CliRunner().invoke(app, args), seen, path
+
+    return run
+
+
+def test_render_video_hands_the_fingering_on(fingered):
+    result, seen, path = fingered()
+    assert result.output == "error: stop here\n"
+    assert seen[0][7] == path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "change, said",
+    [
+        (lambda text: "{", "not a fingering JSON"),
+        (lambda text: "[]", "not a fingering JSON"),
+        (
+            lambda text: text.replace('"format_version": 1', '"format_version": 9'),
+            "format_version 9",
+        ),
+        (lambda text: text.replace('"on": 0.0', '"on": 0.25', 1), "not this MIDI's"),
+        (lambda text: re.sub(r'"finger": \d', '"finger": 6', text, count=1), "from 1 to 5"),
+    ],
+)
+def test_render_video_refuses_a_fingering_that_is_not_the_midis(fingered, change, said):
+    result, seen, path = fingered(change)
+    assert result.exit_code == 1
+    assert result.output.startswith(f"error: {path}: ")
+    assert said in result.output
+    assert seen == []
+
+
+def test_render_video_does_not_overwrite_the_fingering(fingered):
+    result, seen, path = fingered(out="fingering.json")
+    assert result.exit_code == 2
+    assert "would overwrite an input" in result.output
+    assert seen == []
 
 
 def test_render_video_without_a_sheet_notates_nothing(inputs, fake_tools, monkeypatch):

@@ -1,4 +1,5 @@
 import json
+import re
 from itertools import combinations, pairwise, product
 from random import Random
 
@@ -11,6 +12,7 @@ from pianoize import fingering, roll
 from pianoize.cli import app
 from pianoize.fingering import FINGERS, MIRROR, Event
 from pianoize.notes import Note
+from pianoize.video import VIEWER
 
 C_SCALE = [60, 62, 64, 65, 67, 69, 71, 72]
 
@@ -472,3 +474,9 @@ def test_more_keys_than_fingers_cover_are_refused_with_the_place(run):
     assert result.exit_code == 1
     assert "bar 2 pos 0: the right hand holds 6 keys" in result.output
     assert not out.exists()
+
+
+def test_the_viewer_reads_this_format_version():
+    script = (VIEWER / "js" / "fingers.js").read_text(encoding="utf-8")
+    declared = re.search(r"^export const FORMAT_VERSION = (\d+);", script, re.M)
+    assert int(declared[1]) == fingering.FORMAT_VERSION

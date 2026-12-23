@@ -1,6 +1,7 @@
 import { style } from "./style.js";
 import { keyLayout } from "./keyboard.js";
 import { load } from "./roll.js";
+import { fingered } from "./fingers.js";
 import { coverCrop, drawFrame, drawThumbnail, showsWhole, wholeFit } from "./draw.js";
 import { checkSheet, loadSheet } from "./sheet.js";
 import { picker } from "./picker.js";
@@ -46,7 +47,10 @@ async function start() {
     ? await picture(`run/${manifest.background}`, Boolean(manifest.sheet))
     : null;
   const sheet = manifest.sheet ? await pages(`run/${manifest.sheet}`, notes) : null;
-  show(notes, manifest, background, sheet);
+  const shown = manifest.fingering
+    ? fingered(await (await get(`run/${manifest.fingering}`)).json(), notes)
+    : notes;
+  show(shown, manifest, background, sheet);
   await document.fonts.ready;
 
   const query = new URLSearchParams(location.search);

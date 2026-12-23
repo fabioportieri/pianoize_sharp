@@ -1,7 +1,8 @@
+import { drawNumbers } from "./fingers.js";
 import { noteRects } from "./roll.js";
 
 // The notes falling onto the keyboard at music time tMusic, from the roll's top to the keys' top
-// edge: a glow under them all, then each note with a light edge.
+// edge: a glow under them all, then each note with a light edge, then the fingers' numbers.
 export function drawNotes(ctx, notes, tMusic, layout, style, rollTop = 0) {
   const keys = new Map(layout.map((k) => [k.pitch, k]));
   const keyboardTop = layout[0].y;
@@ -53,4 +54,7 @@ export function drawNotes(ctx, notes, tMusic, layout, style, rollTop = 0) {
     ctx.stroke();
     ctx.restore();
   }
+
+  const numbered = ordered.filter((r) => r.finger);
+  if (numbered.length) drawNumbers(ctx, numbered, style);
 }

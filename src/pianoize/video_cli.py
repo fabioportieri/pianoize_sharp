@@ -10,7 +10,7 @@ from typing import Annotated
 import mido
 import typer
 
-from . import arrangement, files, notes, playability, roll, serve, sheet, video
+from . import arrangement, files, fingering, notes, playability, roll, serve, sheet, video
 from .arrange_cli import _load
 from .cli import (
     _fail,
@@ -44,6 +44,14 @@ _KEYS = typer.Option(
     metavar="KEYS",
     help="With --sheet, the key from bar 1, then each change with its bar, as in "
     "'Db 42:D 60:Db'. A minor key is Am or F#m.",
+)
+
+_FINGERING = typer.Option(
+    "--fingering",
+    metavar="FINGERING.json",
+    help="The fingers pianoize finger chose for this MIDI, drawn as numbers on the notes.",
+    exists=True,
+    dir_okay=False,
 )
 
 # The findings a score that is not playable is refused with; the check prints the rest.
@@ -90,6 +98,20 @@ def _read(
         "off the sixteenth grid"
     )
     return midi, notation
+
+
+def _read_fingers(path: Path | None, midi: mido.MidiFile) -> str | None:
+    """A fingering JSON's text, once it is known to be of this MIDI's notes."""
+    if path is None:
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+        fingering.check(text, roll.export(midi)["notes"])
+    except (OSError, UnicodeDecodeError, fingering.FingeringError) as exc:
+        raise _fail(f"{path}: {exc}") from exc
+    except roll.RollError as exc:
+        raise _fail(str(exc)) from exc
+    return text
 
 
 @app.command("export-arrangement")
@@ -156,12 +178,14 @@ def preview_video(
     ] = None,
     sheet_path: Annotated[Path | None, _SHEET] = None,
     keys: Annotated[str | None, _KEYS] = None,
+    fingering_path: Annotated[Path | None, _FINGERING] = None,
     gain: Annotated[float, typer.Option(help="FluidSynth's master gain.")] = 0.5,
 ) -> None:
     """Serve the falling-notes video as a page to watch in a browser."""
     _stop_on_signals()
     soundfont = _soundfont_path(soundfont)
     midi, notation = _read(midi_path, sheet_path, keys)
+    fingers = _read_fingers(fingering_path, midi)
     cards_text = _read_cards(cards)
     try:
         # Beside the MIDI, as render's scratch sits beside its WAV, so the song's files stay
@@ -169,7 +193,7 @@ def preview_video(
         with tempfile.TemporaryDirectory(dir=midi_path.parent, prefix=".preview-") as tmp:
             run_dir = Path(tmp)
             _, peak = video.prepare(
-                midi, cards_text, soundfont, run_dir, gain, background, notation
+                midi, cards_text, soundfont, run_dir, gain, background, notation, fingers
             )
             _report_peak(peak)
             server = serve.start(video.VIEWER, run_dir)
@@ -205,20 +229,23 @@ def render_video(
     ] = None,
     sheet_path: Annotated[Path | None, _SHEET] = None,
     keys: Annotated[str | None, _KEYS] = None,
+    fingering_path: Annotated[Path | None, _FINGERING] = None,
     gain: Annotated[float, typer.Option(help="FluidSynth's master gain.")] = 0.5,
 ) -> None:
     """Render the falling-notes video to an MP4, captured in Chrome and encoded with ffmpeg,
     with its thumbnail (.jpg) beside it."""
     _stop_on_signals()
     soundfont = _soundfont_path(soundfont)
-    inputs = [p for p in (midi_path, cards, soundfont, background, sheet_path) if p is not None]
+    given = (midi_path, cards, soundfont, background, sheet_path, fingering_path)
+    inputs = [p for p in given if p is not None]
     for path in (out, video.thumbnail_path(out)):
         _refuse_input(path, inputs, "--out")
     midi, notation = _read(midi_path, sheet_path, keys)
+    fingers = _read_fingers(fingering_path, midi)
     cards_text = _read_cards(cards)
     try:
         moments, peak, loudness = video.render_video(
-            midi, cards_text, soundfont, out, gain, background, notation
+            midi, cards_text, soundfont, out, gain, background, notation, fingers
         )
     except (roll.RollError, sheet.SheetError, video.VideoError, RenderError, OSError) as exc:
         raise _fail(str(exc)) from exc

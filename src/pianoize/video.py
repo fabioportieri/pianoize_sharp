@@ -117,15 +117,17 @@ def manifest(
     thumbnail: dict,
     background: str | None = None,
     sheet_name: str | None = None,
+    fingering_name: str | None = None,
 ) -> dict:
     """What the page reads from /run/manifest.json: the names of the run's files, the background
-    picture's and the sheet's among them or null, the cards' lines, the timeline's seconds and the
-    thumbnail's moment."""
+    picture's, the sheet's and the fingering's among them or null, the cards' lines, the
+    timeline's seconds and the thumbnail's moment."""
     return {
         "arrangement": "arrangement.json",
         "audio": "audio.wav",
         "background": background,
         "sheet": sheet_name,
+        "fingering": fingering_name,
         "cards": card_lines,
         "timeline": {
             "music_start": timeline.music_start,
@@ -145,10 +147,11 @@ def prepare(
     gain: float,
     background: Path | None = None,
     notation: sheet.Notation | None = None,
+    fingers: str | None = None,
 ) -> tuple[Timeline, float]:
     """Fill `run_dir` with what the page needs, `background` copied in as the picture behind the
-    roll and `notation` engraved as the sheet above it; return the timeline and the render's
-    peak."""
+    roll, `notation` engraved as the sheet above it and `fingers`, a fingering JSON; return
+    the timeline and the render's peak."""
     card_lines = cards(cards_text)
     picture = None
     if background is not None:
@@ -161,6 +164,10 @@ def prepare(
     if notation is not None:
         sheet_name = "sheet.json"
         (run_dir / sheet_name).write_text(sheet.dump(notation), encoding="utf-8")
+    fingering_name = None
+    if fingers is not None:
+        fingering_name = "fingering.json"
+        (run_dir / fingering_name).write_text(fingers, encoding="utf-8")
     data = roll.export(midi)
     (run_dir / "arrangement.json").write_text(roll.dump(data), encoding="utf-8")
     rendered = run_dir / "render.wav"
@@ -173,7 +180,10 @@ def prepare(
     rendered.unlink()
     shown = thumbnail_moment(data["notes"], music_seconds)
     (run_dir / "manifest.json").write_text(
-        json.dumps(manifest(card_lines, moments, shown, picture, sheet_name), indent=2) + "\n",
+        json.dumps(
+            manifest(card_lines, moments, shown, picture, sheet_name, fingering_name), indent=2
+        )
+        + "\n",
         encoding="utf-8",
     )
     return moments, peak
@@ -332,10 +342,12 @@ def render_video(
     gain: float,
     background: Path | None = None,
     notation: sheet.Notation | None = None,
+    fingers: str | None = None,
 ) -> tuple[Timeline, float, Loudness]:
     """Render the falling-notes MP4 to `out` and its thumbnail beside it (thumbnail_path), with
-    `background` behind the roll and `notation` as the sheet above it if given, and the audio
-    matched to LOUDNESS_TARGET; return the timeline, the render's peak and the loudness match."""
+    `background` behind the roll, `notation` as the sheet above it and `fingers`, a fingering
+    JSON, as numbers on the notes if given, and the audio matched to LOUDNESS_TARGET; return the
+    timeline, the render's peak and the loudness match."""
     if out == thumbnail_path(out):
         raise VideoError(f"{out}: a video's name must not end in .jpg, which its thumbnail takes")
     # Checked now, since the replace that would fail comes after the whole capture.
@@ -347,7 +359,9 @@ def render_video(
     # failed render leaves any existing destination as it was.
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".video-") as tmp:
         run_dir = Path(tmp)
-        moments, peak = prepare(midi, cards_text, soundfont, run_dir, gain, background, notation)
+        moments, peak = prepare(
+            midi, cards_text, soundfont, run_dir, gain, background, notation, fingers
+        )
         loudness = match_loudness(found.ffmpeg, run_dir / "audio.wav")
         partial, still = run_dir / "out.mp4", run_dir / "out.jpg"
         server = serve.start(VIEWER, run_dir)

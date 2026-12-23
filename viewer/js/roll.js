@@ -41,7 +41,7 @@ export function pressed(notes, tMusic) {
 }
 
 // Rects for the notes visible at tMusic. A note's bottom reaches the keyboard at its onset
-// and then stays there, shrinking until its end passes.
+// and then stays there, shrinking until its end passes. `full` is its height when all of it shows.
 export function noteRects(notes, tMusic, layout, rollTop, rollBottom, fallSeconds, noteStyle) {
   const lanes = new Map(layout.map((k) => [k.pitch, k]));
   const pxPerSecond = (rollBottom - rollTop) / fallSeconds;
@@ -56,6 +56,8 @@ export function noteRects(notes, tMusic, layout, rollTop, rollBottom, fallSecond
     rects.push({
       pitch: n.pitch,
       hand: n.hand,
+      finger: n.finger,
+      full: (n.off - n.on) * pxPerSecond - noteStyle.endGap,
       x: key.x + noteStyle.inset,
       y: top,
       w: key.w - 2 * noteStyle.inset,
