@@ -7,7 +7,10 @@ major and minor scale, and the arpeggios with their inversions.
 MANSFIELD: the piano handout for new students of Commonwealth University-Mansfield,
 https://commonwealthu.edu/documents/music-piano-handout-new-students-mansfield: the major scales
 over two octaves, and the root position arpeggios.
-Both read on 2026-12-23.
+PIANOTE: https://www.pianote.com/blog/?p=1264, a triad's inversions.
+GUIDE: https://pianoguidelessons.com/?p=4136, a triad's inversions and an octave chord.
+PIANOCHORD: https://pianochord.org/c7.html and f7.html, seventh chords in root position.
+All read on 2026-12-23.
 
 The sources finger one shape under the hand in two ways: the right hand plays B D F# with 1-2-3
 and D F Bb with 1-2-4, the same distances and the same colours of key. Where they do, for either
@@ -223,3 +226,27 @@ def _scales(kinds: tuple[str, ...]) -> list[Passage]:
 
 REFERENCE = _scales(("major", "harmonic minor")) + _arpeggios((0,))
 HELD_OUT = _scales(("natural minor", "melodic minor")) + _arpeggios((1, 2))
+
+
+# Solid chords, from the lowest key. The triads' three positions are PIANOTE's and GUIDE's, which
+# agree; the octave chord is GUIDE's and the seventh chord in root position is PIANOCHORD's.
+_SOLID = {"RH": ("135", "125", "135"), "LH": ("531", "531", "521")}
+CHORDS = [
+    Passage(
+        f"{tonic} {quality} triad, " + ("root", "1st inversion", "2nd inversion")[inversion],
+        hand,
+        tuple(_keys(tonic, quality, inversion, hand)[:3]),
+        (tuple(_SOLID[hand][inversion]),),
+    )
+    for quality in TRIADS
+    for tonic in CLASSES
+    for inversion in range(3)
+    for hand in ("RH", "LH")
+] + [
+    Passage("C major octave chord", "RH", (60, 64, 67, 72), (tuple("1235"),)),
+    Passage("C major octave chord", "LH", (48, 52, 55, 60), (tuple("5421"),)),
+    Passage("C seventh chord", "RH", (60, 64, 67, 70), (tuple("1235"),)),
+    Passage("C seventh chord", "LH", (48, 52, 55, 58), (tuple("5321"),)),
+    Passage("F seventh chord", "RH", (65, 69, 72, 75), (tuple("1235"),)),
+    Passage("F seventh chord", "LH", (53, 57, 60, 63), (tuple("5321"),)),
+]

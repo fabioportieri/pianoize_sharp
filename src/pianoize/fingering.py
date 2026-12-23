@@ -1,5 +1,5 @@
 """Which finger plays each note of a hand's part: the easiest way through the whole of it, by the
-costs of what a pianist avoids. Single-note lines only, so far.
+costs of what a pianist avoids.
 
 Every rule is written for the right hand. The keyboard's black and white keys mirror each other
 around D, so the left hand is reflected there and solved as a right hand."""
@@ -7,7 +7,8 @@ around D, so the left hand is reflected there and solved as a right hand."""
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import pairwise
+from functools import lru_cache
+from itertools import combinations, groupby, pairwise
 
 import mido
 
@@ -44,8 +45,17 @@ SPANS = {
     (4, 5): (1, 1, 1, 2, 3, 5),
 }
 
+# The hand's reach against the table's, on its greatest spans: the paper takes about 0.9 for a
+# small hand, and a large one is taken as far the other way.
+SIZES = {"small": 0.9, "medium": 1.0, "large": 1.1}
+
+# What breaking a hard rule counts, past any sum of the costs: a held key let go before its end,
+# and, worse, struck keys further apart than their two fingers reach.
+LET_GO = 10**9
+TOO_WIDE = 2 * 10**9
+
 # The costs' weights, whole numbers so that a total never depends on the order it is added in.
-# Tuned on tests/fingerings.py's REFERENCE set only.
+# Tuned on tests/fingerings.py's REFERENCE set only, a chord's on its major triads.
 WEIGHTS = {
     "stretch": 5,  # a semitone past the relaxed span
     "strain": 20,  # and one past the comfortable span, or past the thumb's practical reach, on top
@@ -61,6 +71,14 @@ WEIGHTS = {
     "swap": 40,  # another finger on a key struck again
     "thumb": 100,  # the thumb on a black key
     "little": 50,  # finger 5 on a black key
+    # In a chord the hand is set before it plays: it lies further in, over the black keys, and
+    # fingers curled up cost it less than fingers spread.
+    "chord thumb": 5,
+    "chord little": 5,
+    "chord weak": 20,
+    "chord stretch": 10,
+    "chord cramp": 1,
+    "cover": 200,  # one finger across two neighbouring keys
     "weak": 20,  # finger 4
     "habit": 150,  # a finger other than the one a run keeps for its key in every octave
     "home": 300,  # a run's pattern without the thumb on its home key
@@ -72,13 +90,43 @@ class FingeringError(ValueError):
     pass
 
 
+class Uncoverable(FingeringError):
+    """An event with more keys than fingers can cover."""
+
+    def __init__(self, event: int, keys: int) -> None:
+        super().__init__(f"event {event} has {keys} keys")
+        self.event = event
+        self.keys = keys
+
+
 @dataclass(frozen=True)
 class Choice:
     pitch: int
     finger: int
-    costs: dict[str, int]  # by name, of reaching the note from the one before and playing it
-    other: int  # the next best finger for this note, the rest of the line refitted around it
-    margin: int  # and how much dearer the whole line is with it
+    costs: dict[str, int]  # by name, of reaching the note from those before and playing it
+    # The next best finger for this note, the rest of the part refitted around it, and how much
+    # dearer the whole part is with it. None and 0 where any other finger breaks a hard rule.
+    other: int | None
+    margin: int
+
+
+@dataclass(frozen=True)
+class Event:
+    """The keys a hand strikes together and those it still holds, each from the lowest."""
+
+    struck: tuple[int, ...]
+    held: tuple[int, ...] = ()
+
+
+# An event's fingering: a finger for each key that sounds, from the lowest; 0 where a held key has
+# been let go.
+State = tuple[tuple[int, int], ...]
+
+
+@dataclass(frozen=True)
+class Solution:
+    choices: list[dict[int, Choice]]  # of each event's struck keys, by pitch
+    strained: dict[int, list[str]]  # by event, the hard rules no fingering could keep
 
 
 def black(key: int) -> bool:
@@ -96,17 +144,31 @@ def _add(costs: dict[str, int], name: str, cost: float) -> None:
         costs[name] = costs.get(name, 0) + cost
 
 
-def _play(finger: int, key: int, habit: int | None) -> dict[str, int]:
+def _play(finger: int, key: int, habit: int | None, chord: bool = False) -> dict[str, int]:
     costs: dict[str, int] = {}
-    if black(key):
-        _add(costs, "black", WEIGHTS["thumb"] * (finger == 1) + WEIGHTS["little"] * (finger == 5))
-    _add(costs, "weak", WEIGHTS["weak"] * (finger == 4))
+    if black(key) and finger in (1, 5):
+        name = "thumb" if finger == 1 else "little"
+        _add(costs, "black", WEIGHTS[f"chord {name}" if chord else name])
+    _add(costs, "weak", WEIGHTS["chord weak" if chord else "weak"] * (finger == 4))
     kept = habit is None or (finger != 1 if habit == 0 else finger == habit)
     _add(costs, "habit", WEIGHTS["habit"] * (not kept))
     return costs
 
 
-def _reach(finger: int, key: int, after: int, to: int) -> dict[str, int]:
+def _spread(low: int, high: int, span: float, size: float, chord: bool = False) -> dict[str, int]:
+    """What it costs to have two fingers `span` apart, the lower finger on the lower key, one
+    after the other or, in a chord, together."""
+    costs: dict[str, int] = {}
+    cramp, stretch = ("chord cramp", "chord stretch") if chord else ("cramp", "stretch")
+    _, _, relaxed, loose, most, _ = SPANS[low, high]
+    _add(costs, "cramp", WEIGHTS[cramp] * max(0, relaxed - span))
+    past = WEIGHTS[stretch] * max(0, span - loose * size)
+    _add(costs, "stretch", past + WEIGHTS["strain"] * max(0, span - most * size))
+    return costs
+
+
+@lru_cache(maxsize=1 << 16)
+def _reach(finger: int, key: int, after: int, to: int, size: float = 1.0) -> dict[str, int]:
     """What it costs to play key `to` with `after`, coming from `key` under `finger`."""
     costs: dict[str, int] = {}
     if to == key:
@@ -117,7 +179,7 @@ def _reach(finger: int, key: int, after: int, to: int) -> dict[str, int]:
         return costs
     (low, low_key), (high, high_key) = sorted([(finger, key), (after, to)])
     span = place(high_key) - place(low_key)
-    under, least, relaxed, loose, most, _ = SPANS[low, high]
+    under, least, *_ = SPANS[low, high]
     if span < 0 and low == 1:
         cross = WEIGHTS[f"cross {high}"] + WEIGHTS["cross white"] * (not black(high_key))
         _add(costs, "cross", cross + WEIGHTS["cross black"] * black(low_key))
@@ -126,9 +188,7 @@ def _reach(finger: int, key: int, after: int, to: int) -> dict[str, int]:
     elif span < 0:
         _add(costs, "tangle", WEIGHTS["tangle"])
     else:
-        _add(costs, "cramp", WEIGHTS["cramp"] * max(0, relaxed - span))
-        past = WEIGHTS["stretch"] * max(0, span - loose) + WEIGHTS["strain"] * max(0, span - most)
-        _add(costs, "stretch", past)
+        return _spread(low, high, span, size)
     return costs
 
 
@@ -235,47 +295,292 @@ def _habits(keys: Sequence[int], mirrored: bool) -> list[int | None]:
     return habits
 
 
-def solve(pitches: Sequence[int], hand: str) -> list[Choice]:
-    """The cheapest fingering of a line of single notes in one hand, RH or LH. Of two equally
-    cheap, the one whose first differing note has the lower finger."""
-    if not pitches:
-        return []
-    mirrored = hand == "LH"
-    keys = [MIRROR - pitch for pitch in pitches] if mirrored else list(pitches)
-    habits = _habits(keys, mirrored)
+def _covers(finger: int, low: int, high: int) -> bool:
+    """Whether a finger can lie across two keys: the thumb or the little finger, on neighbours of
+    one colour."""
+    neighbours = abs(place(high) - place(low) - _WHITE) < 1e-9
+    return finger in (1, 5) and black(low) == black(high) and neighbours
 
-    def costs(at: int, before: int, finger: int) -> dict[str, int]:
-        """Of the note at `at` with `finger`, the note before it played with `before`."""
-        reach = _reach(before, keys[at - 1], finger, keys[at]) if at else {}
-        return reach | _play(finger, keys[at], habits[at])
 
-    steps = [
-        {(f, g): sum(costs(at, f, g).values()) for f in FINGERS for g in FINGERS}
-        for at in range(len(keys))
+def _states(event: Event) -> list[State]:
+    """Every fingering of an event with its fingers in the keys' order, those with the lower
+    fingers on its struck keys first."""
+    found: list[State] = [()]
+    for key in sorted(event.struck + event.held):
+        grown = []
+        for state in found:
+            down = [(k, f) for k, f in state if f]
+            last_key, last = down[-1] if down else (None, 0)
+            grown += [(*state, (key, finger)) for finger in range(last + 1, 6)]
+            if key in event.held:
+                grown.append((*state, (key, 0)))
+            elif (
+                last_key in event.struck
+                and _covers(last, last_key, key)
+                and sum(finger == last for _, finger in down) == 1
+            ):
+                grown.append((*state, (key, last)))
+        found = grown
+
+    def order(state: State) -> tuple:
+        struck = tuple(finger for key, finger in state if key in event.struck)
+        return struck, state
+
+    return sorted(found, key=order)
+
+
+def _apart(low: tuple[int, int], high: tuple[int, int], size: float) -> bool:
+    """Whether two keys are further apart, or nearer, than their two fingers go."""
+    (low_key, first), (high_key, second) = low, high
+    if first == second:
+        return False
+    under, *_, most = SPANS[first, second]
+    span = place(high_key) - place(low_key)
+    return high_key - low_key < under or span > most * size + 1e-9
+
+
+def _pairs(event: Event, state: State) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    """The pairs of fingers down that a struck key brings together."""
+    down = [(key, finger) for key, finger in state if finger]
+    return [
+        (low, high)
+        for low, high in combinations(down, 2)
+        if low[0] in event.struck or high[0] in event.struck
     ]
-    # The cheapest way to each note's finger, and from it to the end.
-    ahead = [{g: steps[0][g, g] for g in FINGERS}]
-    for step in steps[1:]:
-        ahead.append({g: min(ahead[-1][f] + step[f, g] for f in FINGERS) for g in FINGERS})
-    behind = [dict.fromkeys(FINGERS, 0)]
-    for step in reversed(steps[1:]):
-        behind.append({f: min(step[f, g] + behind[-1][g] for g in FINGERS) for f in FINGERS})
+
+
+def _shape(event: Event, state: State, habit: int | None, size: float) -> dict[int, dict[str, int]]:
+    """What an event's fingering costs by itself, by struck key. A pair's cost is the higher
+    key's, or the struck one's where the other is held."""
+    down = [(key, finger) for key, finger in state if finger]
+    costs = {
+        key: _play(finger, key, habit, len(down) > 1) for key, finger in down if key in event.struck
+    }
+    near = {*pairwise(down), (down[0], down[-1])}
+    for low, high in _pairs(event, state):
+        payer = costs[high[0] if high[0] in event.struck else low[0]]
+        if low[1] == high[1]:
+            _add(payer, "cover", WEIGHTS["cover"])
+        elif (low, high) in near:
+            # In semitones: a chord's fingers are the same in every key, though a fourth with a
+            # black key can be no wider than a third.
+            span = high[0] - low[0]
+            for name, cost in _spread(low[1], high[1], span, size, chord=True).items():
+                _add(payer, name, cost)
+    return costs
+
+
+@lru_cache(maxsize=1 << 16)
+def _arrive(left: State, finger: int, key: int, struck: int, size: float) -> dict[str, int]:
+    """What it costs to strike a key, one of `struck` together, after the keys the hand has left:
+    the mean over them. A key struck again costs what its own finger does, and so does a finger
+    that alone goes on to another key. From chord to chord the hand moves as a whole, each finger
+    with it, so only a key struck again counts."""
+    from_keys = [(to, before) for to, before in left if to == key]
+    if not from_keys and struck == 1:
+        from_keys = [(to, before) for to, before in left if before == finger]
+    if not from_keys and struck > 2 and len(left) > 2:
+        return {}
+    from_keys = from_keys or left
+    costs: dict[str, int] = {}
+    for before_key, before in from_keys:
+        for name, cost in _reach(before, before_key, finger, key, size).items():
+            costs[name] = costs.get(name, 0) + cost
+    return {name: cost // len(from_keys) for name, cost in costs.items() if cost >= len(from_keys)}
+
+
+def _moves(event: Event, before: State, state: State, size: float) -> dict[int, dict[str, int]]:
+    """What reaching an event's struck keys costs from the fingering before it, by key. The fingers
+    that hold their keys pay nothing."""
+    kept = {key for key, finger in state if finger and key in event.held}
+    left = tuple((key, finger) for key, finger in before if finger and key not in kept)
+    return {
+        key: _arrive(left, finger, key, len(event.struck), size) if left else {}
+        for key, finger in state
+        if key in event.struck
+    }
+
+
+def _let_go(event: Event, before: State, state: State) -> list[int] | None:
+    """The held keys a fingering lets go, or None where it changes a held key's finger."""
+    fingers = dict(before)
+    released = []
+    for key, finger in state:
+        if key in event.held and finger != fingers[key]:
+            if finger:
+                return None
+            released.append(key)
+    return released
+
+
+def _sum(costs: dict[int, dict[str, int]]) -> int:
+    return sum(sum(of.values()) for of in costs.values())
+
+
+def _mirror(event: Event) -> Event:
+    def reflect(keys: tuple[int, ...]) -> tuple[int, ...]:
+        return tuple(sorted(MIRROR - key for key in keys))
+
+    return Event(reflect(event.struck), reflect(event.held))
+
+
+def _line_habits(events: Sequence[Event], mirrored: bool) -> list[int | None]:
+    """_habits, for each stretch of single notes with nothing held."""
+    habits: list[int | None] = []
+    for alone, stretch in groupby(events, key=lambda e: len(e.struck) == 1 and not e.held):
+        line = list(stretch)
+        habits += _habits([e.struck[0] for e in line], mirrored) if alone else [None] * len(line)
+    return habits
+
+
+def cost(events: Sequence[Event], fingers: Sequence[dict[int, int]], hand: str) -> int:
+    """What a given fingering of a medium hand's part costs, each event's struck keys with their
+    fingers, where it breaks no hard rule."""
+    mirrored = hand == "LH"
+    if mirrored:
+        events = [_mirror(event) for event in events]
+        fingers = [{MIRROR - key: finger for key, finger in of.items()} for of in fingers]
+    paid = 0
+    before: State = ()
+    for event, struck, habit in zip(events, fingers, _line_habits(events, mirrored), strict=True):
+        state = tuple(sorted(({key: dict(before)[key] for key in event.held} | struck).items()))
+        paid += _sum(_shape(event, state, habit, 1.0)) + _sum(_moves(event, before, state, 1.0))
+        before = state
+    return paid
+
+
+Ways = tuple[list[dict[State, int]], list[dict[tuple[State, State], int]], list[dict[State, int]]]
+
+
+def _ways(
+    keys: Sequence[Event], states: list[list[State]], habits: list[int | None], size: float
+) -> Ways | None:
+    """What each event's fingerings cost by themselves, what each costs to reach from the event
+    before's, and the cheapest way to each from the start. None where no way leads through."""
+    alone: list[dict[State, int]] = []
+    moves: list[dict[tuple[State, State], int]] = []
+    ahead: list[dict[State, int]] = []
+    for event, found, habit in zip(keys, states, habits, strict=True):
+        shapes = {
+            state: _sum(_shape(event, state, habit, size))
+            + TOO_WIDE * sum(_apart(low, high, size) for low, high in _pairs(event, state))
+            for state in found
+        }
+        step: dict[tuple[State, State], int] = {}
+        best: dict[State, int] = {} if ahead else dict(shapes)
+        for before, spent in ahead[-1].items() if ahead else ():
+            for state in found:
+                released = _let_go(event, before, state)
+                if released is None:
+                    continue
+                moved = _sum(_moves(event, before, state, size)) + LET_GO * len(released)
+                step[before, state] = moved
+                whole = spent + moved + shapes[state]
+                best[state] = min(best.get(state, whole), whole)
+        if not best:
+            return None
+        alone.append(shapes)
+        moves.append(step)
+        ahead.append(best)
+    return alone, moves, ahead
+
+
+def solve(events: Sequence[Event], hand: str, size: str = "medium") -> Solution:
+    """The cheapest fingering of one hand's part, RH or LH, by a hand of SIZES. Of two equally
+    cheap, the one whose first differing event has the lower fingers, from the thumb's side. Where
+    no fingering keeps the hard rules, the fewest are broken, and named."""
+    if not events:
+        return Solution([], {})
+    mirrored = hand == "LH"
+    reach = SIZES[size]
+    keys = [_mirror(event) for event in events] if mirrored else list(events)
+    habits = _line_habits(keys, mirrored)
+    states = [_states(event) for event in keys]
+    for at, found in enumerate(states):
+        if not any(all(finger for _, finger in state) for state in found):
+            raise Uncoverable(at, len(keys[at].struck + keys[at].held))
+
+    # A broken rule outweighs every cost, so where a way through keeps them all, the fingerings
+    # that break one can't be on the cheapest and are left out.
+    clean = [
+        [
+            state
+            for state in found
+            if all(finger for _, finger in state)
+            and not any(_apart(low, high, reach) for low, high in _pairs(event, state))
+        ]
+        for event, found in zip(keys, states, strict=True)
+    ]
+    ways = _ways(keys, clean, habits, reach) or _ways(keys, states, habits, reach)
+    alone, moves, ahead = ways
+    behind = [dict.fromkeys(states[-1], 0)]
+    for at in range(len(keys) - 1, 0, -1):
+        best = {}
+        for (before, state), moved in moves[at].items():
+            if state in behind[-1]:
+                whole = moved + alone[at][state] + behind[-1][state]
+                best[before] = min(best.get(before, whole), whole)
+        behind.append(best)
     behind.reverse()
 
     total = min(ahead[-1].values())
-    choices: list[Choice] = []
+    choices: list[dict[int, Choice]] = []
+    strained: dict[int, list[str]] = {}
     spent = 0
-    for at, pitch in enumerate(pitches):
-        before = choices[-1].finger if choices else None
-        finger = next(
-            g for g in FINGERS if spent + steps[at][before or g, g] + behind[at][g] == total
+    before: State = ()
+    for at, event in enumerate(keys):
+
+        def paid(state: State, at: int = at, before: State = before) -> int | None:
+            move = moves[at].get((before, state)) if at else 0
+            return None if move is None else move + alone[at][state]
+
+        state = next(
+            state
+            for state in states[at]
+            if state in ahead[at]
+            and state in behind[at]
+            and paid(state) is not None
+            and spent + paid(state) + behind[at][state] == total
         )
-        spent += steps[at][before or finger, finger]
-        whole = {g: ahead[at][g] + behind[at][g] for g in FINGERS if g != finger}
-        other = min(whole, key=lambda g: (whole[g], g))
-        paid = costs(at, before or finger, finger)
-        choices.append(Choice(pitch, finger, paid, other, whole[other] - total))
-    return choices
+        spent += paid(state)
+        fingers = dict(state)
+        shape = _shape(event, state, habits[at], reach)
+        move = _moves(event, before, state, reach)
+        chosen = {}
+        for key in event.struck:
+            others = [
+                (ahead[at][other] + behind[at][other] - total, dict(other)[key])
+                for other in ahead[at]
+                if other in behind[at] and dict(other)[key] != fingers[key]
+            ]
+            margin, other = min(others, default=(LET_GO, None))
+            if margin >= LET_GO:
+                margin, other = 0, None
+            costs = dict(move[key])
+            for name, more in shape[key].items():
+                _add(costs, name, more)
+            pitch = MIRROR - key if mirrored else key
+            chosen[pitch] = Choice(pitch, fingers[key], costs, other, margin)
+        choices.append(chosen)
+        broken = _broken(event, before, state, reach, mirrored)
+        if broken:
+            strained[at] = broken
+        before = state
+    return Solution(choices, strained)
+
+
+def _broken(event: Event, before: State, state: State, size: float, mirrored: bool) -> list[str]:
+    """The hard rules an event's fingering breaks, in words."""
+
+    def name(key: int) -> str:
+        return pitch_name(MIRROR - key if mirrored else key)
+
+    found = [f"lets go of {name(key)} early" for key in _let_go(event, before, state) or []]
+    for low, high in _pairs(event, state):
+        if _apart(low, high, size):
+            (first, a), (second, b) = (high, low) if mirrored else (low, high)
+            found.append(f"stretches from {name(first)} to {name(second)} with {a} and {b}")
+    return found
 
 
 @dataclass(frozen=True)
@@ -285,29 +590,56 @@ class Fingered:
     choice: Choice
 
 
-def _line(played: list[notes.Note], hand: str, meter: Meter) -> list[int]:
-    """The pitches of a hand that plays one note at a time; any other is refused, at the first
-    place it plays more."""
-    for before, note in pairwise(played):
-        if before.offset - note.onset > LEGATO:
-            names = f"{pitch_name(before.pitch)} and {pitch_name(note.pitch)}"
-            raise FingeringError(
-                f"{where(meter, note.on_tick)}: the {roll.HANDS[hand]} hand holds {names} "
-                "together; only single notes can be fingered so far"
-            )
-    return [note.pitch for note in played]
+@dataclass(frozen=True)
+class Strain:
+    hand: str  # RH | LH
+    tick: int
+    detail: str
 
 
-def finger(midi: mido.MidiFile, meter: Meter) -> list[Fingered]:
-    """Every note of a two-hand MIDI with its finger, in the order roll.export writes them."""
+def events(played: Sequence[notes.Note]) -> list[tuple[int, Event]]:
+    """A hand's notes by the tick they are struck at, with the keys still held there."""
     found = []
+    down: list[notes.Note] = []
+    for tick, group in groupby(sorted(played, key=lambda n: n.on_tick), key=lambda n: n.on_tick):
+        struck = list(group)
+        keys = {note.pitch for note in struck}
+        down = [note for note in down if note.offset - struck[0].onset > LEGATO]
+        held = {note.pitch for note in down} - keys
+        found.append((tick, Event(tuple(sorted(keys)), tuple(sorted(held)))))
+        down += struck
+    return found
+
+
+def finger(
+    midi: mido.MidiFile, meter: Meter, size: str = "medium"
+) -> tuple[list[Fingered], list[Strain]]:
+    """Every note of a two-hand MIDI with its finger, in the order roll.export writes them, and
+    the places where a hand can't keep every hard rule, in time order."""
+    found = []
+    strains = []
     for hand, index in roll.hand_tracks(midi).items():
         played = notes.read(midi, tracks=[index])
-        choices = solve(_line(played, hand, meter), hand)
-        found += [Fingered(hand, *pair) for pair in zip(played, choices, strict=True)]
+        timed = events(played)
+        ticks = [tick for tick, _ in timed]
+        try:
+            solved = solve([event for _, event in timed], hand, size)
+        except Uncoverable as exc:
+            raise FingeringError(
+                f"{where(meter, ticks[exc.event])}: the {roll.HANDS[hand]} hand holds {exc.keys} "
+                "keys, more than its fingers can cover"
+            ) from exc
+        choices = dict(zip(ticks, solved.choices, strict=True))
+        found += [Fingered(hand, note, choices[note.on_tick][note.pitch]) for note in played]
+        strains += [
+            Strain(hand, ticks[at], detail)
+            for at, details in solved.strained.items()
+            for detail in details
+        ]
     # The export's own rounding, so that its ties fall the same way.
     found.sort(key=lambda f: (round(f.note.onset, 6), f.note.pitch, roll.HANDS[f.hand]))
-    return found
+    strains.sort(key=lambda s: s.tick)
+    return found, strains
 
 
 def dump(fingered: list[Fingered]) -> str:
@@ -333,7 +665,8 @@ def explain(fingered: Fingered, meter: Meter) -> str:
     with what the whole line would cost more by it, and what this note costs."""
     choice = fingered.choice
     costs = ", ".join(f"{name} {cost}" for name, cost in choice.costs.items()) or "no cost"
+    other = f"next {choice.other} (+{choice.margin})" if choice.other else "no other"
     return (
         f"{where(meter, fingered.note.on_tick)}  {fingered.hand}  {pitch_name(choice.pitch)}  "
-        f"{choice.finger}  next {choice.other} (+{choice.margin})  {costs}"
+        f"{choice.finger}  {other}  {costs}"
     )

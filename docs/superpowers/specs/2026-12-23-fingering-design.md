@@ -43,7 +43,7 @@ The keyboard's pattern of black and white keys is symmetrical around D. The left
 
 ### Distances
 
-Distances are measured in millimetres between key centres, not in semitones: E to F is wider than its one semitone suggests. For each pair of fingers there is a relaxed, a comfortable and a possible range, starting from Table 1 of [Parncutt et al. (1997)](https://static.uni-graz.at/fileadmin/_Persoenliche_Webseite/parncutt_richard/Pdfs/PaSlClRaDe97_FingeringModel.pdf), whose semitones are read as average distances on the keyboard. `--hand-size small|medium|large` scales them; medium is the default and plays an octave comfortably.
+Distances are measured between key centres, not in semitones: E to F is wider than its one semitone suggests. The comfort of a chord's shape is the exception: its fingers are the same in every key, though a fourth with a black key can be no wider than a third, so it is counted in semitones, as Parncutt's table is. For each pair of fingers there is a relaxed, a comfortable and a possible range, starting from Table 1 of [Parncutt et al. (1997)](https://static.uni-graz.at/fileadmin/_Persoenliche_Webseite/parncutt_richard/Pdfs/PaSlClRaDe97_FingeringModel.pdf), whose semitones are read as average distances on the keyboard. `--hand-size small|medium|large` scales them; medium is the default and plays an octave comfortably.
 
 ### Hard rules
 
@@ -55,7 +55,7 @@ A fingering that breaks one is never chosen:
 - No pair of fingers goes past its possible range.
 - A user's fix is kept.
 
-If an event has no fingering within these rules, the possible range is widened for that event alone and the place is reported as `strained`. If there are more keys than fingers can cover, the command stops with the place.
+If an event has no fingering within these rules, a held key out of reach is let go early, as a pianist would with the pedal, and struck keys out of reach are stretched to; the fewest rules are broken, and each place is reported as `strained`. If there are more keys than fingers can cover, the command stops with the place.
 
 ### Costs
 
@@ -145,4 +145,4 @@ The weights' values, the module's layout, the exact look of the numbers, and the
 
 ## Calls made here, not by the user
 
-The 60 ms legato limit, the 8-event repeat, the 1-in-20 target, medium as the default hand, the fixes file, and refusing full arrangements.
+Letting a held key go before widening a reach, a chord's shape in semitones, the 60 ms legato limit, the 8-event repeat, the 1-in-20 target, medium as the default hand, the fixes file, and refusing full arrangements.
