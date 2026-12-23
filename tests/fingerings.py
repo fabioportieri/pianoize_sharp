@@ -9,6 +9,10 @@ https://commonwealthu.edu/documents/music-piano-handout-new-students-mansfield: 
 over two octaves, and the root position arpeggios.
 Both read on 2026-12-23.
 
+The sources finger one shape under the hand in two ways: the right hand plays B D F# with 1-2-3
+and D F Bb with 1-2-4, the same distances and the same colours of key. Where they do, for either
+hand, both are accepted wherever the shape comes; see `_shapes`.
+
 REFERENCE is what the rules may be tuned on. HELD_OUT is only ever looked at to judge them."""
 
 from dataclasses import dataclass
@@ -65,8 +69,10 @@ ARPEGGIOS = [
     ("", "Bb", "2312312 3213213 2123123 2132132 1231235 5321321"),
 ]
 # MANSFIELD's root positions where they differ from MIAMI's: (tonic, quality, hand) -> fingers.
+# The white-key minors' is its footnote: "Some technique books advocate use of the third finger".
 ALSO = {
     **{(tonic, "major", "LH"): "5321321" for tonic in "CFG"},
+    **{(tonic, "minor", "LH"): "5321321" for tonic in "CDEFGAB"},
     **{(tonic, "major", "RH"): "4124124" for tonic in ("Db", "Eb", "Ab", "Bb")},
 }
 TRIADS = {"major": (0, 4, 7), "minor": (0, 3, 7)}
@@ -109,31 +115,100 @@ def _up_and_down(up: list) -> tuple:
     return tuple(up + up[-2::-1])
 
 
-def _scale(tonic: str, scale: str, hand: str) -> Passage:
-    """Two octaves up and down. The hand is free where no thumb has to pass: on the notes outside
-    the first thumb at its little finger's end or its thumb's, as 2 or 4 on the B flat that starts
-    a right hand's scale."""
-    base = (60 if hand == "RH" else 48) + CLASSES[tonic]
-    up = [base + 12 * octave + step for octave in (0, 1) for step in STEPS[scale]] + [base + 24]
-    fingers = standard(tonic, scale, hand)
-    allowed = [str(finger) for finger in [*fingers, *fingers, fingers[0]]]
-    # Outwards from the thumb's side: the right hand's low notes, the left hand's high ones.
-    inner = range(15) if hand == "RH" else range(14, -1, -1)
+def _freed(fingers: str, hand: str) -> list[str]:
+    """The fingers allowed on each note of two octaves up. The hand is free where no thumb has to
+    pass: on the notes outside the first thumb, as 2 or 4 on the B flat that starts a right hand's
+    scale, and on an outermost note the pattern would give the thumb."""
+    allowed = list(fingers)
+    # From the thumb's side: the right hand's low notes, the left hand's high ones.
+    inner = range(len(allowed)) if hand == "RH" else range(len(allowed) - 1, -1, -1)
     for at in inner:
         if allowed[at] == "1":
             break
         allowed[at] = "2345"
-    if allowed[inner[-1]] == "1":  # the outermost note needs no thumb: nothing comes after it
+    if allowed[inner[-1]] == "1":  # nothing comes after it
         allowed[inner[-1]] = "145"
+    return allowed
+
+
+def _scale(tonic: str, scale: str, hand: str) -> Passage:
+    base = (60 if hand == "RH" else 48) + CLASSES[tonic]
+    up = [base + 12 * octave + step for octave in (0, 1) for step in STEPS[scale]] + [base + 24]
+    fingers = standard(tonic, scale, hand)
+    allowed = _freed("".join(map(str, [*fingers, *fingers, fingers[0]])), hand)
     return Passage(f"{tonic} {scale}", hand, _up_and_down(up), (_up_and_down(allowed),))
 
 
-def _arpeggio(tonic: str, quality: str, inversion: int, hand: str, ways: list[str]) -> Passage:
+def _keys(tonic: str, quality: str, inversion: int, hand: str) -> list[int]:
+    """The seven notes of two octaves up."""
     base = (60 if hand == "RH" else 48) + CLASSES[tonic]
     chord = [base + 12 * octave + step for octave in (0, 1, 2) for step in TRIADS[quality]]
-    up = chord[inversion : inversion + 7]
-    name = f"{tonic} {quality} arpeggio, " + ("root", "1st inversion", "2nd inversion")[inversion]
-    return Passage(name, hand, _up_and_down(up), tuple(_up_and_down(list(way)) for way in ways))
+    return chord[inversion : inversion + 7]
+
+
+def _shape(up: list[int], way: str, hand: str) -> tuple[tuple, list[int]]:
+    """What lies under the hand between two thumbs, as it lies for a right hand: each key's
+    distance from the first thumb's, in half white keys, and whether it is black among white ones:
+    the black keys alone lie as white ones do. And where in the seven
+    notes its third finger falls."""
+    halves = (0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12)  # half white keys from C, by pitch class
+    order = range(7) if hand == "RH" else range(6, -1, -1)
+    keys = [up[at] if hand == "RH" else 124 - up[at] for at in order]
+    fingers = [way[at] for at in order]
+    thumb = fingers.index("1", 0, 4)
+    places = [key // 12 * 14 + halves[key % 12] for key in keys]
+    black = [key % 12 in (1, 3, 6, 8, 10) for key in keys]
+    shape = tuple(
+        (places[at] - places[thumb], black[at] and not all(black)) for at in range(thumb, thumb + 4)
+    )
+    return shape, [order[at] for at in range(7) if (at - thumb) % 3 == 2]
+
+
+def _chart(inversions: tuple[int, ...]) -> list[tuple[str, str, int, str, list[str]]]:
+    """(tonic, quality, inversion, hand, the published ways) of each arpeggio."""
+    found = []
+    for majors, minors, fingers in ARPEGGIOS:
+        ways = fingers.split()
+        for quality, tonics in (("major", majors), ("minor", minors)):
+            for tonic in tonics.split():
+                for inversion in inversions:
+                    for offset, hand in enumerate(("RH", "LH")):
+                        published = [ways[2 * inversion + offset]]
+                        if inversion == 0 and (tonic, quality, hand) in ALSO:
+                            published.append(ALSO[tonic, quality, hand])
+                        found.append((tonic, quality, inversion, hand, published))
+    return found
+
+
+def _shapes(chart: list) -> dict[tuple, set[str]]:
+    """The third fingers, 3 or 4, the sources give each shape."""
+    found: dict[tuple, set[str]] = {}
+    for tonic, quality, inversion, hand, ways in chart:
+        for way in ways:
+            shape, thirds = _shape(_keys(tonic, quality, inversion, hand), way, hand)
+            found.setdefault(shape, set()).update({way[at] for at in thirds} & {"3", "4"})
+    return found
+
+
+def _arpeggios(inversions: tuple[int, ...]) -> list[Passage]:
+    chart = _chart(inversions)
+    shapes = _shapes(chart)
+    found = []
+    for tonic, quality, inversion, hand, ways in chart:
+        up = _keys(tonic, quality, inversion, hand)
+        accepted = []
+        for way in ways:
+            shape, thirds = _shape(up, way, hand)
+            allowed = _freed(way, hand)
+            for at in thirds:
+                if allowed[at] in ("3", "4"):
+                    allowed[at] = "".join(sorted(shapes[shape]))
+            accepted.append(_up_and_down(allowed))
+        name = (
+            f"{tonic} {quality} arpeggio, " + ("root", "1st inversion", "2nd inversion")[inversion]
+        )
+        found.append(Passage(name, hand, _up_and_down(up), tuple(accepted)))
+    return found
 
 
 def _scales(kinds: tuple[str, ...]) -> list[Passage]:
@@ -144,21 +219,6 @@ def _scales(kinds: tuple[str, ...]) -> list[Passage]:
         for hand in ("RH", "LH")
         if (tonic, scale, hand) not in MISPRINTS
     ]
-
-
-def _arpeggios(inversions: tuple[int, ...]) -> list[Passage]:
-    found = []
-    for majors, minors, fingers in ARPEGGIOS:
-        ways = fingers.split()
-        for quality, tonics in (("major", majors), ("minor", minors)):
-            for tonic in tonics.split():
-                for inversion in inversions:
-                    for offset, hand in enumerate(("RH", "LH")):
-                        accepted = [ways[2 * inversion + offset]]
-                        if inversion == 0 and (tonic, quality, hand) in ALSO:
-                            accepted.append(ALSO[tonic, quality, hand])
-                        found.append(_arpeggio(tonic, quality, inversion, hand, accepted))
-    return found
 
 
 REFERENCE = _scales(("major", "harmonic minor")) + _arpeggios((0,))
