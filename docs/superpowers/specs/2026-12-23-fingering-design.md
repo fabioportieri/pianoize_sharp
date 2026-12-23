@@ -1,6 +1,6 @@
 # Piano fingering: design
 
-Status: waiting for the user's approval. Part 1 of the hands project; part 2, the 3D hands, gets its own design.
+Status: approved by the user on 2026-12-23, with the three changes from the readiness audit: the `habit` cost, the held-out test set, and the `fingers` key. Part 1 of the hands project; part 2, the 3D hands, gets its own design.
 
 ## Why
 
@@ -43,7 +43,7 @@ The keyboard's pattern of black and white keys is symmetrical around D. The left
 
 ### Distances
 
-Distances are measured in millimetres between key centres, not in semitones: E to F is wider than its one semitone suggests. For each pair of fingers there is a relaxed, a comfortable and a possible range, starting from the table in Parncutt et al. (1997), checked against the paper when it is entered. `--hand-size small|medium|large` scales them; medium is the default and plays an octave comfortably.
+Distances are measured in millimetres between key centres, not in semitones: E to F is wider than its one semitone suggests. For each pair of fingers there is a relaxed, a comfortable and a possible range, starting from Table 1 of [Parncutt et al. (1997)](https://static.uni-graz.at/fileadmin/_Persoenliche_Webseite/parncutt_richard/Pdfs/PaSlClRaDe97_FingeringModel.pdf), whose semitones are read as average distances on the keyboard. `--hand-size small|medium|large` scales them; medium is the default and plays an octave comfortably.
 
 ### Hard rules
 
@@ -72,13 +72,16 @@ Lower is better. Each has a name, for the explanation:
 | `same` | one finger on two different keys in a row, unless a rest allows it |
 | `move` | shifting the hand's position, more for longer and faster moves |
 | `chord` | uncommon shapes for a triad, a seventh chord or an octave |
+| `habit` | in a scale or arpeggio of a known key, a finger other than its standard one. A preference, not a rule |
 | `repeat` | a repeated passage fingered unlike its first appearance |
+
+`habit` is there because comfort alone doesn't give the textbook scales: a prototype matched the thumbs of 11 of 24 major scales, 17 after a search over 1,243 random weightings, and 23 with a mild preference. Pianists put the thumb on the same keys in every octave, which no cost between neighbouring notes can see.
 
 A break before an event makes `cross`, `same` and `move` cheaper in proportion to the time the hand has free, so moves settle into rests. A repeated single key keeps its finger by default; changing fingers costs less when the repeat is faster than about 150 ms.
 
 ### The search
 
-Dynamic programming finds the cheapest fingering of the whole hand part, not note by note. The state is the fingering of two consecutive events, so a cost can look at three in a row, which thumb crossings and position changes need. An event has a few dozen possible fingerings at most, so the search is exact. Costs are integers and ties go to the lower finger numbers, so the result never depends on float noise.
+Dynamic programming finds the cheapest fingering of the whole hand part, not note by note. The state is one event's fingering, which also gives the hand's position, so a cost sees the previous event and how far the hand moved. A longer memory is added only if a test shows it is needed. An event has a few dozen possible fingerings at most, so the search is exact. Costs are integers and ties go to the lower finger numbers, so the result never depends on float noise.
 
 The first pass ignores repeats. Then passages of 8 or more events with the same pitches and rhythm are found, and a second pass adds the `repeat` cost against the first appearance.
 
@@ -101,26 +104,29 @@ pianoize finger ARRANGED.mid -o fingering.json [--fixes fixes.txt] [--hand-size 
 
 It prints the notes fingered per hand, each `strained` place, and with `--explain` each note's finger, its costs and the next best choice. `preview-video` and `render-video` take `--fingering fingering.json`, and the home page's picker accepts the file too.
 
-`fingering.json` has its own `format_version` and one line per note: `pitch`, `hand`, `on`, `finger`, in the arrangement's order. The arrangement JSON doesn't change. A fingering whose notes don't match the arrangement's is refused.
+`fingering.json` has its own `format_version` and a list named `fingers`, one line per note: `pitch`, `hand`, `on`, `finger`, in the arrangement's order. The list isn't named `notes`, because the picker takes a JSON with `notes` for an arrangement. The arrangement JSON doesn't change. A fingering whose notes don't match the arrangement's is refused.
 
-The number is drawn inside its note, near the bottom, and just above a note too short to hold it. Without `--fingering` every frame stays as it is now.
+The number is drawn inside its note, near the bottom, and just above a note too short to hold it. The thumbnail has no numbers. Without `--fingering` every frame stays as it is now.
 
 ## Steps
 
 Each ends with its tests passing and something to look at.
 
-1. **Test set:** major and harmonic minor scales in all keys, over two octaves, both hands, up and down; arpeggios; triads and seventh chords with their inversions. Each has its accepted textbook fingerings, more than one where teachers differ.
-2. **Single lines:** geometry, mirroring, ranges, crossings, black keys, the search and `--explain`.
-3. **Chords and held notes.**
-4. **Leaps, rests and repeated passages.**
-5. **Numbers on the falling notes,** in the preview, the MP4 and the picker. The user reviews a whole song.
-6. **Fixes.** Then a second song, to see that the rules generalise.
+| # | milestone | done when |
+| --- | --- | --- |
+| 1 | **Reference set:** scales, arpeggios and chords with their accepted fingerings, more than one where teachers differ, and a held-out set | every entry has a published source; the held-out set is never used for tuning |
+| 2 | **Single lines** and `--explain` | the reference scales and arpeggios get an accepted fingering; a mirrored passage gets mirrored fingers; short passages match trying every option |
+| 3 | **Chords and held notes** | an independent checker finds no broken hard rule over thousands of generated passages |
+| 4 | **Leaps, rests and repeats** | repeated passages match, except where they join different music; two runs give identical bytes |
+| 5 | **Numbers on the falling notes,** in the preview, the MP4 and the picker | without `--fingering` the frames are identical to before; the user reviews a whole song |
+| 6 | **Fixes** | fixed fingers are always kept and bad lines are named; the user would change fewer than 1 note in 20 of a second song |
 
 The hand's position over time, step 7 of the project, comes from this fingering and belongs to part 2.
 
 ## How we know it's good
 
-- **Textbook:** every scale and arpeggio in the test set gets an accepted fingering.
+- **Textbook:** every scale and arpeggio in the reference set gets an accepted fingering. With `habit` this is a weak test, since the answers are partly built in.
+- **Held out:** scale fragments, broken chords and held notes with sourced fingerings, looked at only to judge, never to tune.
 - **Hard rules:** checked by a separate test over generated passages, not by the search's own code.
 - **Exactness:** on short passages the search matches trying every fingering.
 - **The user:** plays or reads through two songs. The target is that they would change fewer than 1 note in 20.
@@ -128,7 +134,8 @@ The hand's position over time, step 7 of the project, comes from this fingering 
 
 ## Constraints
 
-- A new Python module and command; no new dependency, Python or npm.
+- `src/pianoize/fingering.py` (distances, rules, search, fixes and the JSON), `src/pianoize/finger_cli.py` (the command) and `viewer/js/fingers.js` (checking the file against the notes and drawing the numbers). No new dependency, Python or npm.
+- The new tests run on Windows too, where part of the existing suite can't.
 - Song content stays in `work/`: the test set uses only scales, arpeggios, chords and made-up passages.
 - Work stays on `feat/hands`. Before a pull request, the decisions go into `docs/decisions.md`, the formats into `docs/rendering.md`, and this file is removed. zeikar decides whether it goes in.
 
