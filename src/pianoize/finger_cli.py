@@ -29,16 +29,32 @@ def finger(
     hand_size: Annotated[
         HandSize, typer.Option(help="The pianist's hand, which sets how far the fingers reach.")
     ] = "medium",
+    fixes_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--fixes",
+            metavar="FIXES.txt",
+            help="Fingers to keep, one a line, as in '12 4 RH F#5 3': the bar, the sixteenths "
+            "into it, the hand, the note and the finger.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ] = None,
 ) -> None:
     """Choose a finger for every note of a two-hand arrangement, and list the places a hand can't
     reach, or can't hold a key to its end."""
-    _refuse_input(out, [midi_path], "--out")
+    _refuse_input(out, [path for path in (midi_path, fixes_path) if path is not None], "--out")
     selected = _parse_bars(explain, "--explain")
     midi = _read_midi(midi_path)
+    fixes = []
     try:
+        if fixes_path is not None:
+            fixes = fingering.parse_fixes(fixes_path.read_text(encoding="utf-8"))
         meter = bars.meter(midi)
-        found, strains = fingering.finger(midi, meter, hand_size)
+        found, strains = fingering.finger(midi, meter, hand_size, fixes)
         files.write(out, lambda path: path.write_text(fingering.dump(found), encoding="utf-8"))
+    except (fingering.FixError, UnicodeDecodeError) as exc:
+        raise _fail(f"{fixes_path}: {exc}") from exc
     except (bars.MeterError, fingering.FingeringError, roll.RollError) as exc:
         raise _fail(f"{midi_path}: {exc}") from exc
     except OSError as exc:
@@ -51,5 +67,7 @@ def finger(
     for strain in strains:
         place = bars.where(meter, strain.tick)
         typer.echo(f"strained: {place}  {strain.hand}  {strain.detail}")
+    if fixes:
+        typer.echo(f"fixes: {len(fixes)} kept")
     hands = [note.hand for note in found]
     typer.echo(f"fingers: {hands.count('RH')} right hand, {hands.count('LH')} left hand")

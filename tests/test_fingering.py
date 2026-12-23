@@ -480,3 +480,114 @@ def test_the_viewer_reads_this_format_version():
     script = (VIEWER / "js" / "fingers.js").read_text(encoding="utf-8")
     declared = re.search(r"^export const FORMAT_VERSION = (\d+);", script, re.M)
     assert int(declared[1]) == fingering.FORMAT_VERSION
+
+
+def test_a_fix_is_kept_and_the_notes_around_it_follow():
+    line = [Event((pitch,)) for pitch in (60, 62, 64, 62, 60)]
+    free = [[c.finger for c in at.values()] for at in fingering.solve(line, "RH").choices]
+    fixed = fingering.solve(line, "RH", fixes={2: {64: 5}})
+    fingers = [[c.finger for c in at.values()] for at in fixed.choices]
+    assert free[2] != [5]
+    assert fingers[2] == [5]
+    assert fingers[1] != free[1]
+    assert fixed.choices[2][64].other is None
+
+
+def test_a_fix_of_a_passages_first_time_holds_for_its_repeats():
+    line = [Event((pitch,), step=240) for pitch in PHRASE * 2]
+    solved = fingering.solve(line, "RH", fixes={5: {72: 4}})
+    assert [solved.choices[at][72].finger for at in (5, 17)] == [4, 4]
+
+
+@pytest.mark.parametrize("at", range(18, 23))
+@pytest.mark.parametrize("finger", FINGERS)
+def test_the_notes_around_a_fix_in_a_repeat_follow_it_and_not_the_first_time(at, finger):
+    phrase = [Event((pitch,), step=240) for pitch in (59, 57, *PHRASE)]
+    # The same notes in another rhythm the first time: no repeat, so nothing to follow.
+    other = [Event((pitch,), step=240 + 60 * (n % 2)) for n, pitch in enumerate(PHRASE)]
+    fixes = {at: {phrase[at - 12].struck[0]: finger}}
+
+    def near(first):
+        solved = fingering.solve([*first, *phrase], "RH", fixes=fixes)
+        return [next(iter(of.values())).finger for of in solved.choices[at - 3 : at + 4]]
+
+    assert near(phrase[2:]) == near(other)
+
+
+@pytest.mark.parametrize("hand", ["RH", "LH"])
+def test_fixes_are_always_kept(hand):
+    random = Random(f"fixes {hand}")
+    impossible = 0
+    for _ in range(300):
+        events = passage(random)
+        fixes = {}
+        for at in random.sample(range(len(events)), 2):
+            fixes[at] = {random.choice(events[at].struck): random.randint(1, 5)}
+        try:
+            solved = fingering.solve(events, hand, fixes=fixes)
+        except fingering.Unfixable as exc:
+            assert exc.event in fixes
+            impossible += 1
+            continue
+        for at, wanted in fixes.items():
+            assert all(solved.choices[at][key].finger == finger for key, finger in wanted.items())
+    assert impossible < 150
+
+
+@pytest.fixture
+def fix(run, tmp_path):
+    """`pianoize finger` with a fixes file on a scale in quarters over a held chord."""
+
+    def finger(text):
+        path = tmp_path / "fixes.txt"
+        path.write_text(text, encoding="utf-8")
+        right = line_of(C_SCALE, 480, 480)
+        left = [(0, 1920, 48, 80), (0, 1920, 52, 80), (0, 1920, 55, 80)]
+        return *run(right, left, "--fixes", str(path)), path
+
+    return finger
+
+
+def test_the_fixes_file_sets_fingers(fix):
+    result, _, out, _ = fix("# a comment\n\n1 8 RH E4 4\n  2 4 RH A4 1\n1 0 LH E3 2\n")
+    assert result.exit_code == 0, result.output
+    fingers = json.loads(out.read_text(encoding="utf-8"))["fingers"]
+    by_note = {(f["pitch"], f["hand"]): f["finger"] for f in fingers}
+    assert (by_note[64, "right"], by_note[69, "right"], by_note[52, "left"]) == (4, 1, 2)
+    assert "fixes: 3 kept\n" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("text", "line", "said"),
+    [
+        ("1 8 RH E4", 1, "is not BAR POS HAND NOTE FINGER"),
+        ("1 8 XX E4 3", 1, "is not BAR POS HAND NOTE FINGER"),
+        ("1 8 RH E4 6", 1, "is not BAR POS HAND NOTE FINGER"),
+        ("# first\n1 8 RH F4 3", 2, "no F4 is struck at bar 1 pos 8 by the right hand"),
+        ("1 8 LH E4 3", 1, "no E4 is struck at bar 1 pos 8 by the left hand"),
+        ("1 8 RH E4 3\n1 8.0 RH E4 2", 2, "line 1 already fixes this note"),
+        ("1 0 LH C3 1\n1 0 LH E3 3", 1, "no fingering of the notes struck there has it"),
+    ],
+)
+def test_a_bad_fix_is_named_by_its_line(fix, text, line, said):
+    result, _, out, path = fix(text)
+    assert result.exit_code == 1
+    assert result.output.startswith(f"error: {path}: line {line}: ")
+    assert said in result.output
+    assert not out.exists()
+
+
+def test_a_flat_names_the_same_key_as_its_sharp(run, tmp_path):
+    fixes = tmp_path / "fixes.txt"
+    fixes.write_text("1 0 RH Gb4 3\n", encoding="utf-8")
+    result, _, out = run(line_of([66, 68, 70]), [], "--fixes", str(fixes))
+    assert result.exit_code == 0, result.output
+    assert json.loads(out.read_text(encoding="utf-8"))["fingers"][0]["finger"] == 3
+
+
+def test_the_fixes_file_is_not_overwritten(run, tmp_path):
+    out = tmp_path / "fingering.json"
+    out.write_text("1 0 RH C4 1\n", encoding="utf-8")
+    result, _, _ = run(line_of([60]), [], "--fixes", str(out))
+    assert result.exit_code == 2
+    assert out.read_text(encoding="utf-8") == "1 0 RH C4 1\n"

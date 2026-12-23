@@ -5,6 +5,7 @@ Every rule is written for the right hand. The keyboard's black and white keys mi
 around D, so the left hand is reflected there and solved as a right hand."""
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -13,7 +14,8 @@ from itertools import combinations, groupby, pairwise
 import mido
 
 from . import notes, roll
-from .bars import Meter, where
+from .arrangement import pitch_class
+from .bars import Meter, position, where
 from .melody import pitch_name
 
 FORMAT_VERSION = 1
@@ -105,6 +107,18 @@ class Uncoverable(FingeringError):
         super().__init__(f"event {event} has {keys} keys")
         self.event = event
         self.keys = keys
+
+
+class Unfixable(FingeringError):
+    """An event none of whose fingerings has the fingers fixed for it."""
+
+    def __init__(self, event: int) -> None:
+        super().__init__(f"event {event} can't be fingered as fixed")
+        self.event = event
+
+
+class FixError(FingeringError):
+    """A line of the fixes file that can't be followed."""
 
 
 @dataclass(frozen=True)
@@ -565,10 +579,18 @@ def _ways(
     return alone, moves, ahead
 
 
-def solve(events: Sequence[Event], hand: str, size: str = "medium") -> Solution:
+def solve(
+    events: Sequence[Event],
+    hand: str,
+    size: str = "medium",
+    fixes: dict[int, dict[int, int]] | None = None,
+) -> Solution:
     """The cheapest fingering of one hand's part, RH or LH, by a hand of SIZES, a passage that
-    comes again fingered as the first time where that isn't dear."""
-    solution = _solve(events, hand, size, {})
+    comes again fingered as the first time where that isn't dear. `fixes` are the fingers struck
+    keys must have, by event and pitch; the notes near one in a repeat follow it, not the first
+    time."""
+    fixes = fixes or {}
+    solution = _solve(events, hand, size, {}, fixes)
     again = repeats(events)
     if not again:
         return solution
@@ -577,12 +599,17 @@ def solve(events: Sequence[Event], hand: str, size: str = "medium") -> Solution:
     fingers = {
         at: {key: choice.finger for key, choice in solution.choices[first].items()}
         for at, first in firsts.items()
+        if at == first or not any(abs(at - fixed) < REPEAT for fixed in fixes)
     }
-    return _solve(events, hand, size, fingers)
+    return _solve(events, hand, size, fingers, fixes)
 
 
 def _solve(
-    events: Sequence[Event], hand: str, size: str, firsts: dict[int, dict[int, int]]
+    events: Sequence[Event],
+    hand: str,
+    size: str,
+    firsts: dict[int, dict[int, int]],
+    fixes: dict[int, dict[int, int]],
 ) -> Solution:
     """The cheapest fingering of one hand's part, RH or LH, by a hand of SIZES. Of two equally
     cheap, the one whose first differing event has the lower fingers, from the thumb's side. Where
@@ -600,6 +627,11 @@ def _solve(
     for at, found in enumerate(states):
         if not any(all(finger for _, finger in state) for state in found):
             raise Uncoverable(at, len(keys[at].struck + keys[at].held))
+    for at, wanted in fixes.items():
+        fixed = {(MIRROR - key if mirrored else key, finger) for key, finger in wanted.items()}
+        states[at] = [state for state in states[at] if fixed <= set(state)]
+        if not states[at]:
+            raise Unfixable(at)
 
     # A broken rule outweighs every cost, so where a way through keeps them all, the fingerings
     # that break one can't be on the cheapest and are left out.
@@ -723,8 +755,75 @@ def events(played: Sequence[notes.Note]) -> list[tuple[int, Event]]:
     return found
 
 
+@dataclass(frozen=True)
+class Fix:
+    """A line of the fixes file: the finger a note must have."""
+
+    line: int
+    bar: int
+    sixteenths: float
+    hand: str  # RH | LH
+    pitch: int
+    finger: int
+
+
+_FIX = re.compile(r"(\d+)\s+(\d+(?:\.\d+)?)\s+(RH|LH)\s+([A-G])([#b]?)(\d)\s+([1-5])")
+
+
+def parse_fixes(text: str) -> list[Fix]:
+    """The fixes, one a line, `12 4 RH F#5 3`: the place as `bar 12 pos 4` is printed, the hand,
+    the note and its finger. A line that starts with # is a comment."""
+    found = []
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = _FIX.fullmatch(line)
+        if match is None:
+            raise FixError(
+                f"line {number}: {line!r} is not BAR POS HAND NOTE FINGER, as in 12 4 RH F#5 3"
+            )
+        bar, sixteenths, hand, letter, accidental, octave, finger = match.groups()
+        # From the letter, so that Cb4 is the key under C4.
+        shift = {"#": 1, "b": -1, "": 0}[accidental]
+        pitch = pitch_class(letter, "") + shift + 12 * (int(octave) + 1)
+        found.append(Fix(number, int(bar), float(sixteenths), hand, pitch, int(finger)))
+    return found
+
+
+def _placed(
+    fixes: Sequence[Fix], hand: str, timed: list[tuple[int, Event]], meter: Meter
+) -> dict[int, dict[int, Fix]]:
+    """One hand's fixes, by event and pitch."""
+    places = [position(meter, tick) for tick, _ in timed]
+    placed: dict[int, dict[int, Fix]] = {}
+    for fix in fixes:
+        if fix.hand != hand:
+            continue
+        # A place is printed to six digits.
+        at = next(
+            (
+                at
+                for at, (bar, sixteenths) in enumerate(places)
+                if bar == fix.bar
+                and abs(sixteenths - fix.sixteenths) < 0.01
+                and fix.pitch in timed[at][1].struck
+            ),
+            None,
+        )
+        if at is None:
+            raise FixError(
+                f"line {fix.line}: no {pitch_name(fix.pitch)} is struck at bar {fix.bar} "
+                f"pos {fix.sixteenths:g} by the {roll.HANDS[hand]} hand"
+            )
+        before = placed.setdefault(at, {}).setdefault(fix.pitch, fix)
+        if before is not fix:
+            raise FixError(f"line {fix.line}: line {before.line} already fixes this note")
+    return placed
+
+
 def finger(
-    midi: mido.MidiFile, meter: Meter, size: str = "medium"
+    midi: mido.MidiFile, meter: Meter, size: str = "medium", fixes: Sequence[Fix] = ()
 ) -> tuple[list[Fingered], list[Strain]]:
     """Every note of a two-hand MIDI with its finger, in the order roll.export writes them, and
     the places where a hand can't keep every hard rule, in time order."""
@@ -734,8 +833,16 @@ def finger(
         played = notes.read(midi, tracks=[index])
         timed = events(played)
         ticks = [tick for tick, _ in timed]
+        placed = _placed(fixes, hand, timed, meter)
+        wanted = {at: {key: fix.finger for key, fix in of.items()} for at, of in placed.items()}
         try:
-            solved = solve([event for _, event in timed], hand, size)
+            solved = solve([event for _, event in timed], hand, size, wanted)
+        except Unfixable as exc:
+            lines = sorted(fix.line for fix in placed[exc.event].values())
+            also = f", with line {', '.join(map(str, lines[1:]))}" if lines[1:] else ""
+            raise FixError(
+                f"line {lines[0]}: no fingering of the notes struck there has it{also}"
+            ) from exc
         except Uncoverable as exc:
             raise FingeringError(
                 f"{where(meter, ticks[exc.event])}: the {roll.HANDS[hand]} hand holds {exc.keys} "

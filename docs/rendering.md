@@ -6,7 +6,7 @@ How pianoize turns a two-hand arrangement into a falling-notes video: the notes 
 pianoize render MIDI -o OUT.wav
 pianoize export-arrangement ARRANGED.mid -o ARRANGED.json
 pianoize export-sheet ARRANGED.mid --sheet SCORE.txt --keys KEYS -o SHEET.json
-pianoize finger ARRANGED.mid -o FINGERING.json [--hand-size small|medium|large] [--explain A-B]
+pianoize finger ARRANGED.mid -o FINGERING.json [--hand-size small|medium|large] [--explain A-B] [--fixes FIXES.txt]
 pianoize preview-video ARRANGED.mid --cards CARDS.txt [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json]
 pianoize render-video ARRANGED.mid --cards CARDS.txt -o OUT.mp4 [--background PICTURE] [--sheet SCORE.txt --keys KEYS] [--fingering FINGERING.json]
 ```
@@ -122,7 +122,16 @@ A song's file is a few megabytes, most of it the pages' SVG.
 
 `--fingering FINGERING.json`, on `preview-video` and `render-video`, draws the finger that plays each note, 1 for the thumb to 5, as a number in the note, near its bottom, or just above a note too short to hold it. Without it no frame changes. The thumbnail has no numbers: they would be too small to read. Their size and colours are `style.js`'s `notes.finger`.
 
-`pianoize finger ARRANGED.mid -o FINGERING.json [--hand-size small|medium|large] [--explain A-B]` writes the file, for a playable or an intermediate arrangement. It chooses the easiest fingering of each hand's whole part by the costs of what a pianist avoids, such as stretches, the thumb on a black key or one finger on two keys in a row. It prints a `strained:` line for each place where the hand can't reach a chord or hold a key to its end, and `--explain` prints the notes of bars A to B with the next best finger and what each cost was for. A hand with more keys down than fingers can cover is an error.
+`pianoize finger ARRANGED.mid -o FINGERING.json [--hand-size small|medium|large] [--explain A-B] [--fixes FIXES.txt]` writes the file, for a playable or an intermediate arrangement. It chooses the easiest fingering of each hand's whole part by the costs of what a pianist avoids, such as stretches, the thumb on a black key or one finger on two keys in a row. It prints a `strained:` line for each place where the hand can't reach a chord or hold a key to its end, and `--explain` prints the notes of bars A to B with the next best finger and what each cost was for. A hand with more keys down than fingers can cover is an error.
+
+`--fixes FIXES.txt` keeps the fingers you choose and works out the notes around them again. The file has one a line, the place and the note as `--explain` prints them, then the finger; a line that starts with `#` is a comment:
+
+```
+# bar  pos  hand  note  finger
+12 4 RH F#5 3
+```
+
+A fix is always kept, with a `strained:` line where it asks for more than the hand reaches. One in a passage's first time holds for its repeats too, where that isn't dear; one in a repeat changes only that repeat, near it. A line that doesn't parse, names no note, names one already fixed or can't be played with the other fixes there is an error that names it, and nothing is written.
 
 | field | meaning |
 | --- | --- |
