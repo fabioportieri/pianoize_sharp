@@ -101,25 +101,27 @@ export const style = {
       onWhite: [134, 109, 104, 108, 126],
       onBlack: [86, 78, 74, 77, 86],
       hover: [7, 12, 12, 12, 12],
+      nearest: 5, // a white key is played at least this far in front of the black ones
       clear: 14, // within this of the black keys, a finger rests higher
-      knuckles: [[-21, 50, 70], [0, 53, 67], [20, 50, 72], [37, 43, 80]],
-      carpals: [[-14, 44, 138], [-2, 47, 138], [10, 45, 139], [20, 40, 141]],
-      wrist: [3, 40, 150],
-      thumbRoot: [-24, 32, 122],
-      thumbBulge: [-0.8, 0.6, 0],
+      knuckles: [[-21, 45, 73], [0, 48, 71], [20, 45, 75], [37, 39, 81]],
+      carpals: [[-14, 42, 143], [-2, 45, 143], [10, 43, 144], [20, 38, 146]],
+      wrist: [3, 40, 168],
+      thumbRoot: [-26, 28, 122],
+      thumbBulge: [-0.6, 0.6, 0],
       // Each finger's bones, from its knuckle on; the thumb's from its root by the wrist.
-      bones: [[50, 41, 34], [44, 26, 20], [48, 30, 21], [45, 28, 21], [42, 26, 22]],
+      bones: [[47, 42, 36], [44, 26, 20], [48, 30, 21], [45, 28, 21], [42, 26, 22]],
       tip: 7, // a fingertip's radius
-      // The radii of each finger from its root to its tip, of the palm's bones from the wrist to
-      // the knuckles, of the web by the thumb, and of the forearm from the wrist to the elbow.
-      radii: {
-        fingers: [[14, 11.5, 10, 7], [10, 8.8, 8, 7], [10, 9, 8, 7], [10, 8.6, 7.8, 7], [9, 7.8, 7.2, 7]],
-        palm: [15, 11.5],
-        web: 12,
-        arm: [23, 38],
-      },
-      skin: "#c98f6b",
-      roughness: 0.7,
+      // The model's thickness, and how far past its last joints the poses' are.
+      model: { scale: 1.1, tip: 5 },
+      // The sleeve: its radii from the wrist on, how flat it is, and how far behind the wrist it
+      // starts.
+      sleeve: { radii: [44, 58], flat: 0.9, gap: -10, colour: "#232a3b" },
+      // Its skin, the red of its joints and fingertips, and its light seen from the side.
+      skin: "#d9a07c",
+      flush: "#c4694f",
+      roughness: 0.55,
+      sheen: { colour: "#ffb59a", strength: 0.35, edge: 0.1 },
+      nail: { colour: "#eec3ae", roughness: 0.28, lit: 0.3 },
       touchGlow: 0.35,
       // The elbow beside the body, how far it goes along with the hand, and how much of the way
       // towards it the hand turns.

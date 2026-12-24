@@ -100,10 +100,11 @@ function show(notes, { cards, timeline, thumbnail: moment }, background = null, 
 
 // The solid view of the keys and the hands, for drawFrame. three.js is loaded only here, for a run that asks.
 async function solid(notes, layout) {
-  const [{ space }, { solidKeyboard }, { hands }] = await Promise.all([
+  const [{ space }, { solidKeyboard }, { hands }, { handModel }] = await Promise.all([
     import("./space.js"),
     import("./scene.js"),
     import("./hands.js"),
+    import("./handmodel.js"),
   ]);
   const view = space(notes, layout, style);
   const keys = layout.map((k) => {
@@ -112,7 +113,8 @@ async function solid(notes, layout) {
   });
   // The hands play with the fingering's fingers, so without one there are none.
   const pose = notes.some((n) => n.finger) ? hands(notes, layout, view, style) : null;
-  return { seen: view.flat, keys, draw: solidKeyboard(view, layout, style, pose) };
+  const model = pose && handModel(await (await get("models/hand.glb")).arrayBuffer());
+  return { seen: view.flat, keys, draw: solidKeyboard(view, layout, style, pose, model) };
 }
 
 // The run's sheet music, measured and rasterised before the first frame is drawn.

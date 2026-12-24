@@ -7,7 +7,7 @@ import { dips } from "./space.js";
 
 // The keyboard in `space`, as a function that draws it at a music time and returns its canvas.
 // `pose` gives the hands over it (hands.js), and null leaves them out.
-export function solidKeyboard(space, layout, style, pose = null) {
+export function solidKeyboard(space, layout, style, pose = null, model = null) {
   const { solid } = style;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(1);
@@ -43,7 +43,7 @@ export function solidKeyboard(space, layout, style, pose = null) {
       k.mesh.rotation.x = Math.asin(sunk / (solid.pivot + solid.whiteLength));
     }
     for (const at of pose?.(tMusic, down) ?? []) {
-      if (!shapes.has(at.hand)) shapes.set(at.hand, handShape(scene, at.hand, style));
+      if (!shapes.has(at.hand)) shapes.set(at.hand, handShape(scene, at.hand, style, model));
       shapes.get(at.hand)(at);
     }
     renderer.render(scene, camera);
@@ -145,7 +145,7 @@ function light(scene, { lamp, sky }) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 2048);
   sun.shadow.radius = lamp.softness;
-  sun.shadow.normalBias = 0.5;
+  sun.shadow.normalBias = 5; // mm, past the folds of a hand that shades itself
   // The shadows' picture runs along the keyboard, whose length is its long side.
   sun.shadow.camera.up.set(0, 0, -1);
   Object.assign(sun.shadow.camera, {

@@ -33,6 +33,15 @@ function onePart(notes, hand, layout, space, solid) {
     };
   }).toSorted((a, b) => a.on - b.on || a.x - b.x);
   const lead = path(touches, look);
+  // A finger plays a white key where the hand brings it, further in with a hand that is over the
+  // black keys, and not between them.
+  for (const n of touches) {
+    if (n.top) continue;
+    const at = lead(n.on);
+    const [rx, rz] = look.rest[n.f];
+    const brought = turn(at, look)(rx, 0, rz)[2];
+    n.z = Math.min(n.z, Math.max(brought, solid.blackLength + look.nearest));
+  }
   const fingers = look.bones.map((_, f) => visits(touches.filter((n) => n.f === f), lead, solid));
 
   return (tMusic, down) => {
@@ -302,7 +311,7 @@ function reached(n, lead, look) {
 // Three bones from `root` to `tip`, bent towards `bulge`: the last joint bends with the middle one,
 // as a finger's does. Bones too short to reach are drawn out evenly.
 export function bent(root, tip, bones, bulge) {
-  const LAST = 1.6; // the last bone's angle to the first, as a share of the middle one's
+  const LAST = 1.35; // the last bone's angle to the first, as a share of the middle one's
   const chain = (a) => {
     const angles = [0, -a, -LAST * a];
     const points = [[0, 0]];
