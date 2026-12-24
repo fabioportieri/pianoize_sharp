@@ -23,6 +23,7 @@ LEGATO = 0.060  # seconds: a note held no longer than this into the next is not 
 
 REST = 500  # milliseconds free: the hand goes wherever it likes
 FAST = 150  # milliseconds: a key struck again sooner is easier with another finger
+FREE = -1  # in place of a run's finger for a key: any, though the note is the run's
 LEAP = 7  # semitones: from here on a line may leap, not reach
 REPEAT = 8  # events: a shorter passage that comes again is no repeat
 
@@ -89,7 +90,8 @@ WEIGHTS = {
     "chord stretch": 10,
     "chord cramp": 1,
     "cover": 200,  # one finger across two neighbouring keys
-    "weak": 20,  # finger 4
+    "weak": 2,  # finger 4, under a hand that stays where it is
+    "run weak": 20,  # and in a run, where the pattern may go without it
     "habit": 150,  # a finger other than the one a run keeps for its key in every octave
     "home": 300,  # a run's pattern without the thumb on its home key
     "order": 60,  # a scale's pattern that takes its four fingers before its three
@@ -174,8 +176,9 @@ def _play(finger: int, key: int, habit: int | None, chord: bool = False) -> dict
     if black(key) and finger in (1, 5):
         name = "thumb" if finger == 1 else "little"
         _add(costs, "black", WEIGHTS[f"chord {name}" if chord else name])
-    _add(costs, "weak", WEIGHTS["chord weak" if chord else "weak"] * (finger == 4))
-    kept = habit is None or (finger != 1 if habit == 0 else finger == habit)
+    weak = "chord weak" if chord else "weak" if habit is None else "run weak"
+    _add(costs, "weak", WEIGHTS[weak] * (finger == 4))
+    kept = habit in (None, FREE) or (finger != 1 if habit == 0 else finger == habit)
     _add(costs, "habit", WEIGHTS["habit"] * (not kept))
     return costs
 
@@ -302,7 +305,7 @@ def _pattern(cycle: Sequence[int], home: int) -> dict[int, int]:
         keys = [cycle[(turn + at) % count] + 12 * ((turn + at) // count) for at in range(count)]
         for fingers in _groups(count):
             octave = [*zip(fingers, keys, strict=True), (1, keys[0] + 12)]
-            cost = sum(sum(_play(f, key, None).values()) for f, key in octave[:-1])
+            cost = sum(sum(_play(f, key, FREE).values()) for f, key in octave[:-1])
             for (f, key), (g, to) in pairwise(octave):
                 cost += sum(_reach(f, key, g, to).values()) + sum(_reach(g, to, f, key).values())
             thumbs = [key % 12 for f, key in octave[:-1] if f == 1]
@@ -323,7 +326,7 @@ def _pattern(cycle: Sequence[int], home: int) -> dict[int, int]:
 
 def _habits(keys: Sequence[int], mirrored: bool) -> list[int | None]:
     """The finger each note of a run has by its pattern, and None elsewhere. A run's ends are left
-    free where no thumb has to pass: on its highest note, and below its lowest thumb, where 0
+    free where no thumb has to pass: on its highest note, FREE, and below its lowest thumb, where 0
     stands for any finger but the thumb."""
     habits: list[int | None] = [None] * len(keys)
     for first, last, period in _runs(keys):
@@ -333,6 +336,7 @@ def _habits(keys: Sequence[int], mirrored: bool) -> list[int | None]:
         thumbs = [at for at in up if fingers[keys[at] % 12] == 1]
         for at in up[:-1]:
             habits[at] = fingers[keys[at] % 12] if keys[at] >= keys[thumbs[0]] else 0
+        habits[up[-1]] = FREE
     return habits
 
 

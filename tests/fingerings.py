@@ -10,7 +10,10 @@ over two octaves, and the root position arpeggios.
 PIANOTE: https://www.pianote.com/blog/?p=1264, a triad's inversions.
 GUIDE: https://pianoguidelessons.com/?p=4136, a triad's inversions and an octave chord.
 PIANOCHORD: https://pianochord.org/c7.html and f7.html, seventh chords in root position.
-All read on 2026-12-23.
+HANON: the first exercises of The Virtuoso Pianist (1873), five keys under a hand that moves up a
+step each bar. The notes' order is the book's; the fingers follow from one for each key, as
+checked against https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2037, on 2026-12-24.
+The rest were read on 2026-12-23.
 
 The sources finger one shape under the hand in two ways: the right hand plays B D F# with 1-2-3
 and D F Bb with 1-2-4, the same distances and the same colours of key. Where they do, for either
@@ -224,8 +227,51 @@ def _scales(kinds: tuple[str, ...]) -> list[Passage]:
     ]
 
 
-REFERENCE = _scales(("major", "harmonic minor")) + _arpeggios((0,))
-HELD_OUT = _scales(("natural minor", "melodic minor")) + _arpeggios((1, 2))
+# HANON: each exercise's first bar going up, as white keys above the bar's lowest.
+_HANON = {
+    1: "02345432", 2: "02543432", 3: "02543234", 4: "01025432", 5: "05453423",
+    6: "05453525", 7: "02132432", 8: "02453423", 9: "02324354", 10: "05432323",
+}  # fmt: skip
+# Where the book has the left hand leave a key's finger, for a wide step or to be ready for the
+# next bar: (exercise, note of the bar) -> its finger there. Either is accepted.
+_HANON_LEFT = {(2, 1): "3", (3, 1): "3", (4, 3): "3", (7, 6): "3", (7, 7): "4"}
+
+
+def _five_fingers(exercises: range) -> list[Passage]:
+    """Four bars going up of each exercise and the note they lead to, for each hand."""
+    white = (0, 2, 4, 5, 7, 9, 11)
+    found = []
+    for exercise in exercises:
+        steps = [int(step) for step in _HANON[exercise]]
+        # The keys under the five fingers. In 4 the second finger also takes the key beside the
+        # thumb's.
+        under = {
+            step: at
+            for at, step in enumerate((0, 1, 2, 3, 4) if exercise == 7 else (0, 2, 3, 4, 5))
+        }
+        under.setdefault(1, 1)
+        for hand, base in (("RH", 60), ("LH", 48)):
+            pitches = [
+                base + 12 * ((bar + step) // 7) + white[(bar + step) % 7]
+                for bar in range(4)
+                for step in steps
+            ] + [base + white[4]]
+            way = [
+                str(under[step] + 1)
+                if hand == "RH"
+                else str(5 - under[step]) + _HANON_LEFT.get((exercise, at), "")
+                for at, step in enumerate(steps)
+            ]
+            found.append(
+                Passage(f"Hanon {exercise}", hand, tuple(pitches), (tuple(way * 4 + way[:1]),))
+            )
+    return found
+
+
+REFERENCE = _scales(("major", "harmonic minor")) + _arpeggios((0,)) + _five_fingers(range(1, 5))
+HELD_OUT = (
+    _scales(("natural minor", "melodic minor")) + _arpeggios((1, 2)) + _five_fingers(range(5, 11))
+)
 
 
 # Solid chords, from the lowest key. The triads' three positions are PIANOTE's and GUIDE's, which
