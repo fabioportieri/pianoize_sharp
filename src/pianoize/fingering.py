@@ -90,6 +90,7 @@ WEIGHTS = {
     "chord stretch": 10,
     "chord cramp": 1,
     "cover": 200,  # one finger across two neighbouring keys
+    "shift": 4,  # each semitone the hand moves along the keys between two notes outside a run
     "weak": 2,  # finger 4, under a hand that stays where it is
     "run weak": 20,  # and in a run, where the pattern may go without it
     "habit": 150,  # a finger other than the one a run keeps for its key in every octave
@@ -219,10 +220,10 @@ def _connect(finger: int, key: int, after: int, to: int, size: float) -> dict[st
     return costs
 
 
-def _far(finger: int, key: int, after: int, to: int) -> int:
+def _far(finger: int, key: int, after: int, to: int, weight: str = "leap far") -> int:
     """What it costs to take the hand as far as it goes, its fingers a white key apart."""
     moved = place(to) - place(key) - (after - finger) * _WHITE
-    return round(WEIGHTS["leap far"] * abs(moved))
+    return round(WEIGHTS[weight] * abs(moved))
 
 
 @lru_cache(maxsize=1 << 16)
@@ -422,12 +423,13 @@ def _shape(
 
 @lru_cache(maxsize=1 << 16)
 def _arrive(
-    left: State, finger: int, key: int, struck: int, rest: int, size: float
+    left: State, finger: int, key: int, struck: int, rest: int, size: float, free: bool = True
 ) -> dict[str, int]:
     """What it costs to strike a key, one of `struck` together, after the keys the hand has left:
     the mean over them, shared among the keys struck, and less the longer the hand has been free.
     A finger that alone goes on to another key costs what it does by itself. From chord to chord
-    the hand moves as a whole, each finger with it, at no cost."""
+    the hand moves as a whole, each finger with it, at no cost. Between two single notes it stays
+    where it is if it can, unless a run's pattern, not `free`, takes it on."""
     if struck > 2 and len(left) > 2:
         return {}
     own = [(to, before) for to, before in left if before == finger] if struck == 1 else []
@@ -439,6 +441,8 @@ def _arrive(
         reached = placed if rest >= REST else _reach(before, before_key, finger, key, size)
         for name, cost in reached.items():
             costs[name] = costs.get(name, 0) + cost
+        if free and struck == len(left) == 1 and reached is not placed and "leap" not in reached:
+            _add(costs, "shift", _far(before, before_key, finger, key, "shift"))
     share = 100 * len(from_keys) * struck
     tied = max(10, 100 - 100 * rest // REST)  # a tenth is left, to choose by
     return {name: cost * tied // share for name, cost in costs.items() if cost * tied >= share}
@@ -450,7 +454,9 @@ def _again(event: Event, before: int, finger: int) -> dict[str, int]:
     return {"same": WEIGHTS["swap"]} if dear else {}
 
 
-def _moves(event: Event, before: State, state: State, size: float) -> dict[int, dict[str, int]]:
+def _moves(
+    event: Event, before: State, state: State, habit: int | None, size: float
+) -> dict[int, dict[str, int]]:
     """What reaching an event's struck keys costs from the fingering before it, by key. The fingers
     that hold their keys pay nothing."""
     kept = {key for key, finger in state if finger and key in event.held}
@@ -462,7 +468,8 @@ def _moves(event: Event, before: State, state: State, size: float) -> dict[int, 
             if key in were:
                 costs[key] = _again(event, were[key], finger)
             elif left:
-                costs[key] = _arrive(left, finger, key, len(event.struck), event.rest, size)
+                free = habit is None
+                costs[key] = _arrive(left, finger, key, len(event.struck), event.rest, size, free)
             else:
                 costs[key] = {}
     return costs
@@ -538,7 +545,9 @@ def cost(events: Sequence[Event], fingers: Sequence[dict[int, int]], hand: str) 
     before: State = ()
     for event, struck, habit in zip(events, fingers, _line_habits(events, mirrored), strict=True):
         state = tuple(sorted(({key: dict(before)[key] for key in event.held} | struck).items()))
-        paid += _sum(_shape(event, state, habit, 1.0)) + _sum(_moves(event, before, state, 1.0))
+        paid += _sum(_shape(event, state, habit, 1.0)) + _sum(
+            _moves(event, before, state, habit, 1.0)
+        )
         before = state
     return paid
 
@@ -571,7 +580,7 @@ def _ways(
                 released = _let_go(event, before, state)
                 if released is None:
                     continue
-                moved = _sum(_moves(event, before, state, size)) + LET_GO * len(released)
+                moved = _sum(_moves(event, before, state, habit, size)) + LET_GO * len(released)
                 step[before, state] = moved
                 whole = spent + moved + shapes[state]
                 best[state] = min(best.get(state, whole), whole)
@@ -682,7 +691,7 @@ def _solve(
         spent += paid(state)
         fingers = dict(state)
         shape = _shape(event, state, habits[at], reach, known[at])
-        move = _moves(event, before, state, reach)
+        move = _moves(event, before, state, habits[at], reach)
         chosen = {}
         for key in event.struck:
             others = [

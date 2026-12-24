@@ -18,8 +18,8 @@ BLACK = {1, 3, 6, 8, 10}
 
 def test_the_sets_are_whole_and_apart():
     # 12 keys x 2 hands: two kinds of scale and two of arpeggio, then the other two kinds of
-    # scale, one of them misprinted, and two inversions of each arpeggio. And ten exercises.
-    assert len(REFERENCE) == 24 * 4 + 4 * 2
+    # scale, one of them misprinted, and two inversions of each arpeggio. And sixteen exercises.
+    assert len(REFERENCE) == 24 * 4 + 10 * 2
     assert len(HELD_OUT) == 24 * 2 - len(MISPRINTS) + 24 * 2 * 2 + 6 * 2
     keys = [(p.hand, p.pitches) for p in REFERENCE + HELD_OUT]
     assert len(set(keys)) == len(keys)

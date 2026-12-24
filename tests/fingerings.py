@@ -21,6 +21,7 @@ hand, both are accepted wherever the shape comes; see `_shapes`.
 
 REFERENCE is what the rules may be tuned on. HELD_OUT is only ever looked at to judge them."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 CLASSES = {
@@ -227,17 +228,28 @@ def _scales(kinds: tuple[str, ...]) -> list[Passage]:
     ]
 
 
-# HANON: each exercise's first bar going up, as white keys above the bar's lowest.
+# HANON: exercises that keep the hand over five keys all bar, the first bar of each going up, as
+# white keys above the bar's lowest.
 _HANON = {
     1: "02345432", 2: "02543432", 3: "02543234", 4: "01025432", 5: "05453423",
     6: "05453525", 7: "02132432", 8: "02453423", 9: "02324354", 10: "05432323",
+    11: "02545434", 13: "20314234", 14: "01323243", 17: "02546545", 18: "01324312",
+    19: "05345324",
 }  # fmt: skip
 # Where the book has the left hand leave a key's finger, for a wide step or to be ready for the
 # next bar: (exercise, note of the bar) -> its finger there. Either is accepted.
-_HANON_LEFT = {(2, 1): "3", (3, 1): "3", (4, 3): "3", (7, 6): "3", (7, 7): "4"}
+_HANON_LEFT = {
+    (2, 1): "3",
+    (3, 1): "3",
+    (4, 3): "3",
+    (7, 6): "3",
+    (7, 7): "4",
+    (11, 1): "3",
+    (14, 7): "3",
+}
 
 
-def _five_fingers(exercises: range) -> list[Passage]:
+def _five_fingers(exercises: Iterable[int]) -> list[Passage]:
     """Four bars going up of each exercise and the note they lead to, for each hand."""
     white = (0, 2, 4, 5, 7, 9, 11)
     found = []
@@ -245,17 +257,14 @@ def _five_fingers(exercises: range) -> list[Passage]:
         steps = [int(step) for step in _HANON[exercise]]
         # The keys under the five fingers. In 4 the second finger also takes the key beside the
         # thumb's.
-        under = {
-            step: at
-            for at, step in enumerate((0, 1, 2, 3, 4) if exercise == 7 else (0, 2, 3, 4, 5))
-        }
-        under.setdefault(1, 1)
+        keys = sorted(set(steps) - ({1} if exercise == 4 else set()))
+        under = {step: at for at, step in enumerate(keys)} | ({1: 1} if exercise == 4 else {})
         for hand, base in (("RH", 60), ("LH", 48)):
             pitches = [
                 base + 12 * ((bar + step) // 7) + white[(bar + step) % 7]
                 for bar in range(4)
                 for step in steps
-            ] + [base + white[4]]
+            ] + [base + white[4 + steps[0]]]
             way = [
                 str(under[step] + 1)
                 if hand == "RH"
@@ -268,9 +277,11 @@ def _five_fingers(exercises: range) -> list[Passage]:
     return found
 
 
-REFERENCE = _scales(("major", "harmonic minor")) + _arpeggios((0,)) + _five_fingers(range(1, 5))
+REFERENCE = _scales(("major", "harmonic minor")) + _arpeggios((0,)) + _five_fingers(range(1, 11))
 HELD_OUT = (
-    _scales(("natural minor", "melodic minor")) + _arpeggios((1, 2)) + _five_fingers(range(5, 11))
+    _scales(("natural minor", "melodic minor"))
+    + _arpeggios((1, 2))
+    + _five_fingers((11, 13, 14, 17, 18, 19))
 )
 
 
